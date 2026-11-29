@@ -308,7 +308,7 @@ test("index.html carries integrity on every script and stylesheet, and security 
   const p = await ctx.newPage();
   const res = await p.goto("/");
   expect(res!.headers()["content-security-policy"]).toContain("default-src 'none'");
-  expect(res!.headers()["cache-control"]).toBe("no-store");
+  expect(res!.headers()["cache-control"]).toBe("no-store, no-transform");
   for (const sel of ["script[src]", 'link[rel="stylesheet"]']) {
     const els = p.locator(sel);
     const n = await els.count();

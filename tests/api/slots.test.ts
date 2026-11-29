@@ -385,6 +385,6 @@ describe("headers", () => {
   it("never caches index.html", async () => {
     const r = await call("/");
     expect(r.status).toBe(200);
-    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(r.headers.get("cache-control")).toBe("no-store, no-transform");
   });
 });

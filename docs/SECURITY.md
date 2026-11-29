@@ -73,7 +73,7 @@ You need `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set in your terminal
 - Security → Bots: **Bot Fight Mode off**. Brief 7.2: it blocks Tor users and shared mobile connections.
 - Security → Settings: **Browser Integrity Check off**, and **Security Level** set to "Essentially off". No challenge pages.
 - Security → WAF: no rules that challenge or block `/v1/`.
-- Analytics & Logs: **Web Analytics off**. No Logpush jobs.
+- Analytics & Logs: **Web Analytics off for this site, including "automatic setup"**. Otherwise Cloudflare injects a beacon script into every page for browser visitors; `scripts/check-live.mjs` fails the deployment when that happens. No Logpush jobs.
 - Zaraz: off. Apps: none.
 - Rules → Transform rules: none that add visitor location or IP headers.
 - Speed: **Rocket Loader off**, and **Email Address Obfuscation off**. Both inject scripts that the Content Security Policy would block, and both change the page. **Cloudflare Fonts off.**

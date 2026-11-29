@@ -197,7 +197,7 @@ export default {
     const res = await env.ASSETS.fetch(new Request(new URL(assetPath, url.origin), { method: req.method }));
     if (path === "/" || path === "/index.html") return withHeaders(res, { api: false });
     if (res.ok && /^\/assets\/[^/]+\.[0-9a-f]{8,}\.[a-z0-9]+$/i.test(path)) {
-      return withHeaders(res, { api: false, cache: "public, max-age=31536000, immutable" });
+      return withHeaders(res, { api: false, cache: "public, max-age=31536000, immutable, no-transform" });
     }
     return withHeaders(res, { api: false });
   },

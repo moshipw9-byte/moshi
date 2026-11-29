@@ -14,7 +14,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "Cross-Origin-Resource-Policy": "same-origin",
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
   "X-Content-Type-Options": "nosniff",
-  "Cache-Control": "no-store",
+  // no-transform: asks Cloudflare and any other intermediary not to rewrite responses
+  // (for example by injecting an analytics script). See DECISIONS.md D-040.
+  "Cache-Control": "no-store, no-transform",
 };
 
 export interface WrapKeys {
