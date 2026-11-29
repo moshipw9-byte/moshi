@@ -216,3 +216,11 @@ The Write screen tells the user, for each file, that visible content (faces in a
 - **Reply:** the checkbox reads "Change the sentence after this reply (recommended)", and says why. The new sentence is chosen automatically and shown after sending; the editor and strength bar are folded away behind "Choose the new sentence myself".
 
 The end-to-end tests check the new home guidance and the folded-away editor.
+
+**D-052: Icons beside the labels (owner request).** Eighteen icons from Lucide 1.55.0 (ISC licence, `client/icons/LICENSE-lucide.txt`, also published under `/assets/`) are copied into `index.html` as inline SVG symbols, so nothing is fetched (brief 2 rule 6). Rules:
+- An icon always sits beside its words, never instead of them, and carries `aria-hidden="true"`.
+- Only neutral shapes are used: pen, envelope, lock, key, eye, download, paper clip, arrows, a warning triangle, and a shield on the safety link.
+- Warning panels and the Read banner get a small triangle.
+- File names show a picture, document or spreadsheet icon.
+
+Button labels now sit in a `[data-label]` span, so busy states change the words without removing the icon. The icons add 1.6 KB compressed to the first load.

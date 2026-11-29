@@ -95,8 +95,10 @@ if (/<!--(STYLES|SCRIPTS)-->/.test(html)) throw new Error("placeholder left in i
 writeFileSync(join(OUT, "index.html"), html);
 
 // Licences for bundled third-party code and fonts travel with the build.
-for (const f of readdirSync("client/fonts").filter((f) => f.startsWith("LICENSE"))) {
-  writeFileSync(join(ASSETS, f), readFileSync(join("client/fonts", f)));
+for (const dir of ["client/fonts", "client/icons"]) {
+  for (const f of readdirSync(dir).filter((f) => f.startsWith("LICENSE"))) {
+    writeFileSync(join(ASSETS, f), readFileSync(join(dir, f)));
+  }
 }
 
 // ------------------------------------------------------------------ budgets

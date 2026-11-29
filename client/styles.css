@@ -66,6 +66,16 @@ h2 { font-size: 16px; font-weight: 700; line-height: 1.4; }
 .muted { color: var(--text-2); }
 .big { font-size: 18px; font-weight: 700; }
 .lead { font-size: 17px; }
+.icon {
+  width: 20px; height: 20px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.btn .icon, .leave .icon { margin-inline-end: 8px; }
+.link .icon { width: 18px; height: 18px; margin-inline-end: 6px; vertical-align: -3px; }
+.with-icon { display: flex; align-items: flex-start; gap: 8px; }
+.with-icon .icon { width: 18px; height: 18px; margin-top: 1px; }
+.banner.with-icon .icon { margin-top: 2px; }
+.file-name .icon { width: 18px; height: 18px; margin-inline-end: 6px; vertical-align: -4px; color: var(--text-2); }
 .eyebrow { font-size: 14px; font-weight: 700; color: var(--text-2); letter-spacing: 0.02em; margin-block-end: -10px; }
 .hint { margin-block: -6px 4px; padding-inline: 4px; }
 
@@ -85,6 +95,7 @@ h2 { font-size: 16px; font-weight: 700; line-height: 1.4; }
 .tuft { width: 26px; height: 24px; flex: none; }
 
 .leave {
+  display: inline-flex; align-items: center;
   min-height: 44px; padding-inline: 14px; border: 0; border-radius: 22px;
   background: var(--text); color: #FFFFFF;
   font: 700 15px/1.2 var(--font-body);

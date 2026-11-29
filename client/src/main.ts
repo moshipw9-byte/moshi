@@ -99,11 +99,28 @@ function setError(id: string, text: string): void {
   $(id).textContent = text;
 }
 
+/** Set a button's visible label without removing its icon. */
+function setLabel(button: HTMLElement, text: string): void {
+  (button.querySelector<HTMLElement>("[data-label]") ?? button).textContent = text;
+}
+
+function icon(name: string): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
 function setBusy(button: HTMLButtonElement, on: boolean, labelKey: string, busyKey: string): void {
   busy = on;
   button.disabled = on;
   button.setAttribute("aria-busy", String(on));
-  button.textContent = i18n.t(on ? busyKey : labelKey);
+  setLabel(button, i18n.t(on ? busyKey : labelKey));
   setStatus(on ? i18n.t(busyKey) : "");
 }
 
@@ -296,7 +313,7 @@ async function onSend(): Promise<void> {
     let refs: import("../../crypto/index.ts").FileRef[] = [];
     if (draft.files.length) {
       const up = await files.upload(draft.files, (done, total) => {
-        button.textContent = i18n.t("sentence.uploading", { done, total });
+        setLabel(button, i18n.t("sentence.uploading", { done, total }));
         setStatus(i18n.t("sentence.uploading", { done, total }));
       });
       if (!up.ok) {
@@ -456,7 +473,7 @@ function renderReadFiles(): void {
       const name = document.createElement("span");
       name.className = "file-name notranslate";
       name.translate = false;
-      name.textContent = ref.name;
+      name.append(icon(fileIcon(ref.type)), ref.name);
       const size = document.createElement("span");
       size.className = "file-size";
       size.textContent = files.formatSize(ref.size, i18n.code() === "en" ? "en-GB" : i18n.code());
@@ -470,7 +487,7 @@ function renderReadFiles(): void {
       viewer.hidden = true;
       if (got) {
         if (got.type.startsWith("image/") || got.type === "text/plain") {
-          const view = button("btn secondary", i18n.t("read.view"));
+          const view = button("btn secondary", i18n.t("read.view"), "eye");
           view.setAttribute("aria-expanded", "false");
           view.addEventListener("click", async () => {
             const open = viewer.hidden;
@@ -491,19 +508,19 @@ function renderReadFiles(): void {
               }
             }
             viewer.hidden = !open;
-            view.textContent = i18n.t(open ? "read.hide" : "read.view");
+            setLabel(view, i18n.t(open ? "read.hide" : "read.view"));
             view.setAttribute("aria-expanded", String(open));
           });
           actions.append(view);
         }
-        const save = button("btn secondary", i18n.t("read.save"));
+        const save = button("btn secondary", i18n.t("read.save"), "download");
         save.addEventListener("click", () => files.saveToDevice(got));
         actions.append(save);
       } else if (!$("read-files-status").textContent) {
         const p = document.createElement("p");
         p.className = "small warn-text";
         p.textContent = i18n.t("read.file_failed");
-        const retry = button("btn secondary", i18n.t("read.retry"));
+        const retry = button("btn secondary", i18n.t("read.retry"), "refresh-cw");
         retry.addEventListener("click", () => void fetchFiles());
         li.append(p);
         actions.append(retry);
@@ -514,12 +531,22 @@ function renderReadFiles(): void {
   );
 }
 
-function button(cls: string, label: string): HTMLButtonElement {
+function button(cls: string, label: string, iconName?: string): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
   b.className = cls;
-  b.textContent = label;
+  const span = document.createElement("span");
+  span.dataset.label = "";
+  span.textContent = label;
+  if (iconName) b.append(icon(iconName));
+  b.append(span);
   return b;
+}
+
+function fileIcon(type: string): string {
+  if (type.startsWith("image/")) return "image";
+  if (type.includes("spreadsheet")) return "file-spreadsheet";
+  return "file-text";
 }
 
 // ------------------------------------------------------------- write files
@@ -542,7 +569,7 @@ function renderDraftFiles(): void {
       const name = document.createElement("span");
       name.className = "file-name notranslate";
       name.translate = false;
-      name.textContent = f.name;
+      name.append(icon(fileIcon(f.type)), f.name);
       const size = document.createElement("span");
       size.className = "file-size";
       size.textContent = files.formatSize(f.data.length, locale);
