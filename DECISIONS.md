@@ -12,6 +12,10 @@ Each entry has an identifier, a status and the reason.
 | O-002 | **Cloudflare account.** Resolved on 2026-11-29: a new Cloudflare account was created under the project email, separate from the owner's other accounts. Deployment uses an API token limited to that account, held as an environment network secret and never written to any file. | Resolved |
 | O-003 | **Real-device timing of Argon2id** (brief 6.2, 14). This needs a low-cost Android phone with 2 GB of memory. It cannot be measured in CI. | Not yet measured |
 | O-004 | **Size budget.** Decided by the owner on 2026-11-29: see D-022. | Decided |
+| O-005 | **How the site's files are deployed.** In this cloud environment, the network proxy puts the API token in every request to `api.cloudflare.com`. That overwrites the short-lived upload pass that Workers Static Assets uses, so uploading the static files fails with 401. Everything else deploys from here. The owner chooses: deploy from GitHub Actions (recommended, see D-039), deploy from the owner's own computer, or bundle the files into the Worker. | Owner to decide |
+| O-006 | **The rate limiter on the live site.** The limits are configured, and a 429 was seen during the live test. But this container's traffic leaves through a pool of proxy addresses, so the 5-a-minute limit could not be confirmed from one address. Test it from one ordinary phone before launch. | Not yet confirmed |
+| O-007 | **Payment method and account name.** Turning on R2 can require a payment method, which ties the Cloudflare account to whoever pays. The account was also named after the project email. Before launch, rename the account to something plain, and decide how the account is paid for. | Owner to decide |
+| O-008 | **The `workers.dev` address names the project email.** The staging address `moshi.moshipw9.workers.dev` contains the first part of the project Gmail address. Use it only for private testing. The public site needs its own neutral domain (brief 13). | Staging only |
 
 ## Cryptography (milestone 1)
 
@@ -125,3 +129,24 @@ The meter shows Weak below 2^45, Fair from 2^45 to just under 2^60, and Strong f
 **D-035: Local development secrets.** `npm run dev` and the end-to-end tests generate random secrets into `.dev.vars.e2e`, which git ignores. They are deliberately not in `.dev.vars`, because the Vitest Workers plugin would read them, which would make the API tests depend on local files.
 
 **D-036: Size at milestone 3** (compressed): core JavaScript and CSS 16.9 KB; first load in total 82.5 KB, including fonts and the Argon2 worker; word list chunk 24 KB; English strength checker 260 KB, loaded on demand. `dist/size-report.json` is written by every build.
+
+## Staging deployment (2026-11-29)
+
+**D-037: First deployment to Cloudflare.** On the project account:
+- the R2 bucket `moshi-blobs` was created, with a lifecycle rule `delete-after-31-days`;
+- the Worker `moshi` was deployed with its Durable Object class, the R2 binding and both rate limits;
+- `LOCATOR_PEPPER` and `WRAP_KEY_20261129` were created with `scripts/secrets.mjs`, and their values were never displayed.
+
+A live test against the staging address passed:
+- posting a slot and uploading a blob;
+- `409` when the slot is occupied;
+- one collection, decrypted correctly;
+- a second collection whose response is byte-for-byte the same as for a slot that never existed;
+- the blob still available during the lock, and deleted by burn;
+- every security header from brief 7.4 present.
+
+This first deployment has no static files (see O-005). The API was deployed from a temporary configuration, which differs from `wrangler.toml` only in leaving out `[assets]`.
+
+**D-038: The deploy token.** It is a user API token named `moshi-deploy`, with Workers Scripts and Workers R2 Storage (Read and Edit) on the project account only. It is held as a network secret on the owner's personal cloud environment, which adds it to requests to `api.cloudflare.com`. It is never in any file or variable. Account Settings: Read was not offered in the new dashboard and turned out to be unnecessary, because the account ID is given to wrangler directly.
+
+**D-039: Recommendation for O-005: deploy from GitHub Actions.** Brief 2 rule 7 and milestone 6 want every release built from the public repository with published hashes. A deploy job in public CI does exactly that: anyone can see which commit was built, the build log shows the hashes, and the job can be restricted to tagged releases. The deploy token would live as an encrypted GitHub Actions secret on the project repository. This needs the GitHub repository to exist.
