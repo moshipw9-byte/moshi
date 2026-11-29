@@ -86,20 +86,20 @@ describe("envelope", () => {
   it("has the documented layout and padding buckets", async () => {
     const k = await keys();
     const env = await m.sealEnvelope(k, m.KIND_MESSAGE, pt);
-    expect(env[0]).toBe(1);
-    expect(env[1]).toBe(1);
+    expect(m.ENVELOPE_OVERHEAD).toBe(69);
+    expect(env[0]).toBe(2);
     expect(env.length).toBe(4096 + m.ENVELOPE_OVERHEAD);
     const big = await m.sealEnvelope(k, m.KIND_MESSAGE, new Uint8Array(5000));
     expect(big.length).toBe(16384 + m.ENVELOPE_OVERHEAD);
-    await expect(m.sealEnvelope(k, m.KIND_MESSAGE, new Uint8Array(65533))).rejects.toThrow();
-    expect((await m.sealEnvelope(k, m.KIND_MESSAGE, new Uint8Array(65532))).length).toBe(65536 + m.ENVELOPE_OVERHEAD);
+    await expect(m.sealEnvelope(k, m.KIND_MESSAGE, new Uint8Array(m.MAX_PLAINTEXT_BYTES + 1))).rejects.toThrow();
+    expect((await m.sealEnvelope(k, m.KIND_MESSAGE, new Uint8Array(m.MAX_PLAINTEXT_BYTES))).length).toBe(65536 + m.ENVELOPE_OVERHEAD);
   });
 
   it("uses fresh nonces each time", async () => {
     const k = await keys();
     const a = await m.sealEnvelope(k, m.KIND_MESSAGE, pt);
     const b = await m.sealEnvelope(k, m.KIND_MESSAGE, pt);
-    expect(m.toHex(a.slice(2, 38))).not.toBe(m.toHex(b.slice(2, 38)));
+    expect(m.toHex(a.slice(1, 37))).not.toBe(m.toHex(b.slice(1, 37)));
   });
 
   it("rejects tampering anywhere, including the header", async () => {
@@ -107,13 +107,32 @@ describe("envelope", () => {
     const env = await m.sealEnvelope(k, m.KIND_MESSAGE, pt);
     for (const pos of [1, 5, 30, 40, env.length - 1]) {
       const t = env.slice();
-      t[pos] = pos === 1 ? 2 : t[pos]! ^ 1;
+      t[pos] = t[pos]! ^ 1;
       await expect(m.openEnvelope(k, t)).rejects.toThrow();
     }
     await expect(m.openEnvelope(k, env.slice(0, 50))).rejects.toThrow();
     const v2 = env.slice();
-    v2[0] = 2;
+    v2[0] = 1;
     await expect(m.openEnvelope(k, v2)).rejects.toThrow("unsupported version");
+  });
+
+  it("hides the kind: message and decoy envelopes look alike", async () => {
+    const k = await keys();
+    const msg = await m.sealEnvelope(k, m.KIND_MESSAGE, pt);
+    const decoy = await m.sealEnvelope(k, m.KIND_DECOY, pt);
+    expect(msg.length).toBe(decoy.length);
+    expect(msg[0]).toBe(decoy[0]);
+    expect((await m.openEnvelope(k, msg)).kind).toBe(m.KIND_MESSAGE);
+    expect((await m.openEnvelope(k, decoy)).kind).toBe(m.KIND_DECOY);
+  });
+
+  it("does not accept a chunk as a message envelope, or the reverse", async () => {
+    const fileKey = m.randomBytes(32);
+    const fk = await m.deriveFileKeys(fileKey);
+    const chunk = await m.sealChunk(fk, 0, new Uint8Array(10));
+    await expect(m.openEnvelope(fk, chunk)).rejects.toThrow();
+    const env = await m.sealEnvelope(fk, m.KIND_MESSAGE, pt);
+    await expect(m.openChunk(fk, 0, env)).rejects.toThrow();
   });
 
   it("rejects a wrong key", async () => {
@@ -145,6 +164,10 @@ describe("padding", () => {
     expect(() => m.unpad(bad)).toThrow();
     const long = p.slice();
     new DataView(long.buffer).setUint32(0, 5000);
+    expect(() => m.unpad(long)).toThrow();
+    const withKind = m.pad(new Uint8Array([9]), m.MESSAGE_BUCKETS, Uint8Array.of(2));
+    expect(withKind[0]).toBe(2);
+    expect(Array.from(m.unpad(withKind, m.MESSAGE_BUCKETS, 1))).toEqual([9]);
     expect(() => m.unpad(long)).toThrow();
     expect(() => m.unpad(new Uint8Array(100))).toThrow();
   });

@@ -9,7 +9,8 @@ export interface Env {
   ASSETS: Fetcher;
   SLOTS: DurableObjectNamespace<Slot>;
   BLOBS: R2Bucket;
-  SLOT_GET_LIMIT: RateLimit;
+  /** Slot GET and slot creation POST, shared (DECISIONS.md D-021). */
+  SLOT_LIMIT: RateLimit;
   POST_LIMIT: RateLimit;
   /** base64url of 32 random bytes. */
   LOCATOR_PEPPER: string;
@@ -24,8 +25,10 @@ export interface Env {
 
 export const TTLS = [600, 3600, 86400, 604800, 2592000] as const;
 export const LOCK_MS = 10 * 60 * 1000;
-/** Version 1 envelope overhead: 2 header + 24 + 12 nonces + 2 x 16 tags. */
-const ENVELOPE_OVERHEAD = 70;
+/** Protocol version byte (DECISIONS.md D-020). */
+const PROTOCOL_VERSION = 0x02;
+/** Version 2 envelope overhead: 1 version byte + 24 + 12 nonces + 2 x 16 tags. */
+const ENVELOPE_OVERHEAD = 69;
 const ENVELOPE_SIZES = [4096, 16384, 65536].map((n) => n + ENVELOPE_OVERHEAD);
 const CHUNK_MAX = 1048576 + ENVELOPE_OVERHEAD;
 const MAX_BLOBS = 10;
@@ -163,7 +166,7 @@ function isBlobId(v: unknown): v is string {
 function validEnvelope(v: unknown): v is string {
   if (typeof v !== "string") return false;
   const b = b64uDecode(v);
-  return !!b && ENVELOPE_SIZES.includes(b.length) && b[0] === 0x01 && (b[1] === 0x01 || b[1] === 0x02);
+  return !!b && ENVELOPE_SIZES.includes(b.length) && b[0] === PROTOCOL_VERSION;
 }
 
 async function slotId(env: Env, locator: Uint8Array): Promise<string> {
@@ -219,7 +222,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const { success } = await env.POST_LIMIT.limit({ key: clientKey(req) });
     if (!success) return tooMany();
     const body = await readCapped(req, CHUNK_MAX);
-    if (!body || body.length < ENVELOPE_OVERHEAD || body[0] !== 0x01 || body[1] !== 0x03) return badRequest();
+    if (!body || body.length < ENVELOPE_OVERHEAD || body[0] !== PROTOCOL_VERSION) return badRequest();
     const id = b64uEncode(crypto.getRandomValues(new Uint8Array(16)));
     await env.BLOBS.put(id, body);
     return json(201, { blob: id });
@@ -249,7 +252,9 @@ async function slotInner(req: Request, env: Env, locatorStr: string, action: str
   const isPost = req.method === "POST";
   if (!isGet && !isPost) return notFound();
 
-  const limiter = isGet ? env.SLOT_GET_LIMIT : env.POST_LIMIT;
+  // Collecting and creating share the strict limit, so that POST cannot be used as a cheaper
+  // test of whether a message is waiting (DECISIONS.md D-021). Burn and kill use the POST limit.
+  const limiter = isGet || !action ? env.SLOT_LIMIT : env.POST_LIMIT;
   const { success } = await limiter.limit({ key: clientKey(req) });
   if (!success) return tooMany();
 

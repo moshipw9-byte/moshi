@@ -21,18 +21,16 @@ export async function sha256b64u(b: Uint8Array) {
   return b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", b)));
 }
 
-/** A structurally valid v1 envelope (random bytes after the header; the server cannot tell). */
-export function fakeEnvelope(kind = 1, size = 4096): string {
-  const b = rand(size + 70);
-  b[0] = 1;
-  b[1] = kind;
+/** A structurally valid v2 envelope (random bytes after the version; the server cannot tell). */
+export function fakeEnvelope(size = 4096, version = 2): string {
+  const b = rand(size + 69);
+  b[0] = version;
   return b64u(b);
 }
 
 export function fakeChunk(size = 4096): Uint8Array {
-  const b = rand(size + 70);
-  b[0] = 1;
-  b[1] = 3;
+  const b = rand(size + 69);
+  b[0] = 2;
   return b;
 }
 
@@ -50,8 +48,8 @@ export interface SlotFixture {
   envelope: string;
 }
 
-export async function postSlot(opts: { ttl?: number; blobs?: string[]; kind?: number; ip?: string } = {}) {
-  const fx: SlotFixture = { locator: b64u(rand(32)), burn: rand(32), kill: rand(32), envelope: fakeEnvelope(opts.kind ?? 1) };
+export async function postSlot(opts: { ttl?: number; blobs?: string[]; ip?: string } = {}) {
+  const fx: SlotFixture = { locator: b64u(rand(32)), burn: rand(32), kill: rand(32), envelope: fakeEnvelope() };
   const res = await call(`/v1/slots/${fx.locator}`, {
     method: "POST",
     ip: opts.ip,

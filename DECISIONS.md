@@ -11,7 +11,7 @@ Each entry has an identifier, a status and the reason.
 | O-001 | **Project email for the Git identity.** The repository uses `user.name "Moshi"` and the placeholder `moshi@invalid.example`. Replace it with the project email once that address exists, and rewrite the history before the first public push. | Waiting for owner |
 | O-002 | **Cloudflare account.** A Cloudflare account named "moshi" now exists. If it sits under a login that is linked to the owner's other work, use it for private staging only. Before public launch, make a separate project email its Super Administrator and remove every other member (brief, section 2 rule 8, and section 13). The repository holds no account ID, email or domain. | Staging only |
 | O-003 | **Real-device timing of Argon2id** (brief 6.2, 14). This needs a low-cost Android phone with 2 GB of memory. It cannot be measured in CI. | Not yet measured |
-| O-004 | **Size budget conflict.** Brief 5 caps client JavaScript and CSS at 150 KB compressed. `@zxcvbn-ts` with its English dictionaries (about 300 KB compressed) and `pdf-lib` (about 200 KB compressed) cannot both fit in that cap. Proposal: load both as separate chunks, only on the screen that needs them. Apply the 150 KB cap to the code loaded on the first visit, and give each lazy chunk its own recorded budget. | Proposed; owner to confirm |
+| O-004 | **Size budget.** Decided by the owner on 2026-11-29: see D-022. | Decided |
 
 ## Cryptography (milestone 1)
 
@@ -60,12 +60,29 @@ Each entry has an identifier, a status and the reason.
 
 **D-019: Tests use `@cloudflare/vitest-plugin`.** `@cloudflare/vitest-pool-workers` is deprecated and has been renamed. Both are development tools only.
 
+## Changes agreed with the owner (2026-11-29)
+
+**D-020: Protocol version 2. The kind byte is encrypted.** This resolves R-003. Version 2 is the brief's version 1 with one change. The envelope is `version (0x02) | nonce_a (24) | nonce_b (12) | ciphertext`. The padded plaintext is `kind (1) | length (4, big-endian) | plaintext | zeros`, padded to 4, 16 or 64 KiB. The additional data for both layers is `0x02 0x00`. It is never sent, and it keeps message envelopes and file chunks apart. Chunks are `0x02 | nonce_a | nonce_b | ciphertext`, with the additional data `0x02 0x03 | index`. A message and a decoy envelope now look the same, both in transit and in storage. Key derivation does not change, so the salt and the HKDF labels keep their `moshi/v1/` names. Version 1 was never deployed, and nothing accepts it. The plaintext JSON field `"v": 1` is the version of the plaintext schema, which has not changed. Envelope overhead is now 69 bytes, and the largest message plaintext is 65,531 bytes. D-004 and D-005 above describe version 1. The chunk rules in them still apply, except for the header byte and the overhead.
+
+**D-021: Creating a slot shares the strict limit.** This resolves R-001. `GET /v1/slots/*` and `POST /v1/slots/{locator}` together are limited to 5 a minute for each IP address (binding `SLOT_LIMIT`). `burn`, `kill` and blob uploads keep the 20-a-minute `POST_LIMIT`. A normal session stays within the limit. A sender with a decoy makes 2 slot posts. A recipient makes 1 or 2 collection attempts and then 1 reply.
+
+**D-022: Size budget, with heavy libraries loaded only when needed.** This resolves O-004. Each screen is checked against its own budget, in compressed bytes:
+
+| What | Loaded when | Budget |
+|---|---|---|
+| Core JavaScript and CSS | first visit | 150 KB, the brief's cap |
+| First load in total, including fonts and the Argon2 WebAssembly | first visit | 400 KB, the brief's cap |
+| `@zxcvbn-ts` and its English dictionaries | the user chooses to type their own sentence | recorded at build time, no cap |
+| `pdf-lib` and the office-file cleaner | the user attaches a file of that type | recorded at build time, no cap |
+
+The build fails if either of the first two budgets is exceeded.
+
 ## Points in the brief that need review
 
 These are not changes. They are places where following the brief exactly has a cost that the owner should know about.
 
-**R-001: `POST /v1/slots/{locator}` reveals whether a slot is occupied.** A `409` reply tells the caller that a message is waiting under that locator, and the message is not collected. POST is allowed 20 requests a minute, against 5 for GET. Anyone who knows or suspects a sentence can therefore check for a waiting message without collecting it, and without the recipient finding a destroyed message. Each guess still costs one Argon2id run. Proposal: count slot POSTs against the stricter GET limit. Blob uploads keep the 20-a-minute limit.
+**R-001 (resolved by D-021): `POST /v1/slots/{locator}` reveals whether a slot is occupied.** A `409` reply tells the caller that a message is waiting under that locator, and the message is not collected. POST is allowed 20 requests a minute, against 5 for GET. Anyone who knows or suspects a sentence can therefore check for a waiting message without collecting it, and without the recipient finding a destroyed message. Each guess still costs one Argon2id run. Proposal: count slot POSTs against the stricter GET limit. Blob uploads keep the 20-a-minute limit.
 
-**R-003: The kind byte shows which slots are decoys.** The envelope header (`version | kind`) is not encrypted. Anyone who can unwrap the stored data can therefore see which slots are decoys, and a decoy implies that a real slot exists. That means the operator under compulsion, or a thief who also holds the wrap keys. The sentence-derived keys are still needed to read anything, and slots cannot be linked to each other. Changing this needs protocol version 2, which would move the kind inside the encryption. Recommendation: do it before launch, while no version 1 messages exist.
+**R-003 (resolved by D-020): The kind byte shows which slots are decoys.** The envelope header (`version | kind`) is not encrypted. Anyone who can unwrap the stored data can therefore see which slots are decoys, and a decoy implies that a real slot exists. That means the operator under compulsion, or a thief who also holds the wrap keys. The sentence-derived keys are still needed to read anything, and slots cannot be linked to each other. Changing this needs protocol version 2, which would move the kind inside the encryption. Recommendation: do it before launch, while no version 1 messages exist.
 
 **R-002: Someone who holds the sentence can block the slot.** Anyone who knows the sentence can post first and so stop the real sender. This follows from the design and is covered by "someone who learns the sentence" in the threat model. It is recorded here so the Safety screen can mention it if the reviewers think it worth saying.

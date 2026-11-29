@@ -13,15 +13,17 @@ def hkdf(ikm, info): return HKDF(hashes.SHA256(), 32, b"", info.encode()).derive
 def normalise(s):
     s = unicodedata.normalize("NFKC", s).lower()
     return re.sub(r"\s+", " ", s).strip()
-def pad(pt, buckets):
-    size = next(b for b in buckets if b >= len(pt) + 4)
-    return struct.pack(">I", len(pt)) + pt + b"\0" * (size - len(pt) - 4)
+def pad(pt, buckets, prefix=b""):
+    head = len(prefix) + 4
+    size = next(b for b in buckets if b >= len(pt) + head)
+    return prefix + struct.pack(">I", len(pt)) + pt + b"\0" * (size - len(pt) - head)
 def seal(key_a, key_b, header, aad, padded, na, nb):
     inner = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(padded, aad, na, key_a)
     return header + na + nb + AESGCM(key_b).encrypt(nb, inner, aad)
 
 v = json.load(open(sys.argv[1], encoding="utf-8"))
 salt = hashlib.sha256(b"moshi/v1/argon2id").digest()[:16]
+assert v["protocol"] == 2
 assert salt.hex() == v["salt"]
 n = 0
 for c in v["sentences"]:
@@ -33,16 +35,17 @@ for c in v["sentences"]:
     kb = hkdf(master, "moshi/v1/aesgcm"); assert kb.hex() == c["key_b"]
     burn = hkdf(master, "moshi/v1/burn"); assert burn.hex() == c["burn"]
     assert b64u(hashlib.sha256(burn).digest()) == c["burn_hash"]
-    header = bytes([1, c["kind"]])
-    padded = pad(c["plaintext"].encode(), [4096, 16384, 65536]); assert len(padded) == c["padded_length"]
-    env = seal(ka, kb, header, header, padded, bytes.fromhex(c["nonce_a"]), bytes.fromhex(c["nonce_b"]))
+    # v2: clear header is the version byte only; the kind is the first padded byte.
+    header = bytes([2]); aad = bytes([2, 0])
+    padded = pad(c["plaintext"].encode(), [4096, 16384, 65536], bytes([c["kind"]])); assert len(padded) == c["padded_length"]
+    env = seal(ka, kb, header, aad, padded, bytes.fromhex(c["nonce_a"]), bytes.fromhex(c["nonce_b"]))
     assert b64u(env) == c["envelope"], "envelope mismatch"
     n += 1
 for c in v["chunks"]:
     fk = bytes.fromhex(c["file_key"])
     ka = hkdf(fk, "moshi/v1/file/xchacha"); assert ka.hex() == c["key_a"]
     kb = hkdf(fk, "moshi/v1/file/aesgcm"); assert kb.hex() == c["key_b"]
-    header = bytes([1, 3]); aad = header + struct.pack(">I", c["index"])
+    header = bytes([2]); aad = bytes([2, 3]) + struct.pack(">I", c["index"])
     padded = pad(bytes.fromhex(c["data"]), [4096, 16384, 65536, 262144, 1048576])
     env = seal(ka, kb, header, aad, padded, bytes.fromhex(c["nonce_a"]), bytes.fromhex(c["nonce_b"]))
     assert b64u(env) == c["envelope"], "chunk mismatch"

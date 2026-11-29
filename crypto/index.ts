@@ -1,6 +1,12 @@
-// Moshi protocol version 1: shared cryptography for the client (and test tools).
-// Every constant in this file is part of protocol version 1. Changing any of
+// Moshi protocol version 2: shared cryptography for the client (and test tools).
+// Every constant in this file is part of protocol version 2. Changing any of
 // them requires a new protocol version (see BRIEF section 6).
+//
+// Version 2 is version 1 of the brief with one change (DECISIONS.md D-020): the
+// kind byte (message or decoy) moves from the clear header into the encrypted,
+// padded plaintext, so stored data never shows which slots are decoys.
+// Key derivation is unchanged, so its "moshi/v1/..." labels stay as they are.
+// Version 1 was never deployed and is not accepted.
 //
 // Runs anywhere the Web Crypto API is global: browsers, Web Workers,
 // Cloudflare Workers and Node 20+.
@@ -8,11 +14,13 @@
 import { argon2id } from "hash-wasm";
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 
-export const VERSION = 0x01;
+export const VERSION = 0x02;
+/** Kinds, carried inside the encryption. */
 export const KIND_MESSAGE = 0x01;
 export const KIND_DECOY = 0x02;
-/** Kind byte for encrypted file chunks. Not listed in the brief; see DECISIONS.md D-004. */
-export const KIND_CHUNK = 0x03;
+/** Additional-data domain bytes. Never transmitted. */
+const AAD_SLOT = 0x00;
+const AAD_CHUNK = 0x03;
 
 export const ARGON2 = Object.freeze({
   iterations: 3,
@@ -36,12 +44,14 @@ export const MESSAGE_BUCKETS = [4096, 16384, 65536] as const;
 export const CHUNK_BUCKETS = [4096, 16384, 65536, 262144, 1048576] as const;
 /** Bytes of file data per chunk: 1 MiB padded bucket minus the 4-byte length prefix. */
 export const CHUNK_DATA_BYTES = 1048576 - 4;
+/** Largest message plaintext: 64 KiB bucket minus the kind byte and the 4-byte length. */
+export const MAX_PLAINTEXT_BYTES = 65536 - 5;
 
-const HEADER_BYTES = 2;
+const HEADER_BYTES = 1;
 const NONCE_A_BYTES = 24;
 const NONCE_B_BYTES = 12;
 const TAG_BYTES = 16;
-/** version | kind | nonce_a | nonce_b, then ciphertext with two 16-byte tags. */
+/** version | nonce_a | nonce_b, then ciphertext with two 16-byte tags: 69 bytes. */
 export const ENVELOPE_OVERHEAD = HEADER_BYTES + NONCE_A_BYTES + NONCE_B_BYTES + 2 * TAG_BYTES;
 
 const subtle = globalThis.crypto.subtle;
@@ -256,23 +266,28 @@ export async function deriveFileKeys(fileKey: Uint8Array): Promise<LayerKeys> {
 
 // --------------------------------------------------------------- 6.4 padding
 
-/** 4-byte big-endian length prefix, then zero padding to the smallest bucket that fits. */
-export function pad(data: Uint8Array, buckets: readonly number[] = MESSAGE_BUCKETS): Bytes {
-  const need = data.length + 4;
-  const size = buckets.find((b) => b >= need);
+/**
+ * Optional prefix bytes, then a 4-byte big-endian length, the data, and zero padding
+ * up to the smallest bucket that fits. Messages use a 1-byte prefix (the kind); chunks use none.
+ */
+export function pad(data: Uint8Array, buckets: readonly number[] = MESSAGE_BUCKETS, prefix: Uint8Array = new Uint8Array(0)): Bytes {
+  const head = prefix.length + 4;
+  const size = buckets.find((b) => b >= data.length + head);
   if (size === undefined) throw new Error("too large");
   const out = new Uint8Array(size);
-  new DataView(out.buffer).setUint32(0, data.length, false);
-  out.set(data, 4);
+  out.set(prefix, 0);
+  new DataView(out.buffer).setUint32(prefix.length, data.length, false);
+  out.set(data, head);
   return out;
 }
 
-export function unpad(padded: Uint8Array, buckets: readonly number[] = MESSAGE_BUCKETS): Bytes {
+export function unpad(padded: Uint8Array, buckets: readonly number[] = MESSAGE_BUCKETS, prefixBytes = 0): Bytes {
   if (!buckets.includes(padded.length)) throw new Error("bad padding");
-  const len = new DataView(padded.buffer, padded.byteOffset, padded.byteLength).getUint32(0, false);
-  if (len > padded.length - 4) throw new Error("bad padding");
-  for (let i = 4 + len; i < padded.length; i++) if (padded[i] !== 0) throw new Error("bad padding");
-  return padded.slice(4, 4 + len);
+  const head = prefixBytes + 4;
+  const len = new DataView(padded.buffer, padded.byteOffset, padded.byteLength).getUint32(prefixBytes, false);
+  if (len > padded.length - head) throw new Error("bad padding");
+  for (let i = head + len; i < padded.length; i++) if (padded[i] !== 0) throw new Error("bad padding");
+  return padded.slice(head, head + len);
 }
 
 // ---------------------------------------------------- 6.4 two-layer envelope
@@ -313,9 +328,10 @@ async function openLayers(keys: LayerKeys, envelope: Uint8Array, aad: Bytes): Pr
 }
 
 /**
- * Encrypt message plaintext bytes into a version 1 envelope:
- * version | kind | nonce_a(24) | nonce_b(12) | AES-GCM(key_b, XChaCha(key_a, pad(plaintext))).
- * The 2-byte header is the additional data for both layers.
+ * Encrypt message plaintext bytes into a version 2 envelope:
+ *   version(0x02) | nonce_a(24) | nonce_b(12) | AES-GCM(key_b, XChaCha20-Poly1305(key_a, padded))
+ * where padded = kind(1) | length(4, BE) | plaintext | zeros, to 4, 16 or 64 KiB.
+ * Additional data for both layers: version | 0x00.
  * `nonces` is for test vectors only.
  */
 export async function sealEnvelope(
@@ -325,10 +341,9 @@ export async function sealEnvelope(
   nonces?: Nonces,
 ): Promise<Bytes> {
   if (kind !== KIND_MESSAGE && kind !== KIND_DECOY) throw new Error("bad kind");
-  const header = Uint8Array.of(VERSION, kind);
-  const padded = pad(plaintext, MESSAGE_BUCKETS);
+  const padded = pad(plaintext, MESSAGE_BUCKETS, Uint8Array.of(kind));
   try {
-    return await sealLayers(keys, header, header, padded, nonces);
+    return await sealLayers(keys, Uint8Array.of(VERSION), Uint8Array.of(VERSION, AAD_SLOT), padded, nonces);
   } finally {
     wipe(padded);
   }
@@ -336,14 +351,12 @@ export async function sealEnvelope(
 
 export async function openEnvelope(keys: LayerKeys, envelope: Uint8Array): Promise<{ kind: number; plaintext: Bytes }> {
   if (envelope.length < ENVELOPE_OVERHEAD) throw new Error("bad envelope");
-  const version = envelope[0]!;
-  const kind = envelope[1]!;
-  if (version !== VERSION) throw new Error("unsupported version");
-  if (kind !== KIND_MESSAGE && kind !== KIND_DECOY) throw new Error("bad kind");
-  const header = Uint8Array.of(version, kind);
-  const padded = await openLayers(keys, envelope, header);
+  if (envelope[0] !== VERSION) throw new Error("unsupported version");
+  const padded = await openLayers(keys, envelope, Uint8Array.of(VERSION, AAD_SLOT));
   try {
-    return { kind, plaintext: unpad(padded, MESSAGE_BUCKETS) };
+    const kind = padded[0]!;
+    if (kind !== KIND_MESSAGE && kind !== KIND_DECOY) throw new Error("bad kind");
+    return { kind, plaintext: unpad(padded, MESSAGE_BUCKETS, 1) };
   } finally {
     wipe(padded);
   }
@@ -353,27 +366,27 @@ function chunkAad(index: number): Bytes {
   if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) throw new Error("bad index");
   const aad = new Uint8Array(6);
   aad[0] = VERSION;
-  aad[1] = KIND_CHUNK;
+  aad[1] = AAD_CHUNK;
   new DataView(aad.buffer).setUint32(2, index, false);
   return aad;
 }
 
-/** Encrypt one file chunk (at most CHUNK_DATA_BYTES). AAD = version | 0x03 | index (4 bytes BE). */
+/**
+ * Encrypt one file chunk (at most CHUNK_DATA_BYTES): version | nonce_a | nonce_b | ciphertext,
+ * padded = length(4) | data | zeros. Additional data: version | 0x03 | index (4 bytes BE).
+ */
 export async function sealChunk(keys: LayerKeys, index: number, data: Uint8Array, nonces?: Nonces): Promise<Bytes> {
   if (data.length > CHUNK_DATA_BYTES) throw new Error("chunk too large");
-  const header = Uint8Array.of(VERSION, KIND_CHUNK);
   const padded = pad(data, CHUNK_BUCKETS);
   try {
-    return await sealLayers(keys, header, chunkAad(index), padded, nonces);
+    return await sealLayers(keys, Uint8Array.of(VERSION), chunkAad(index), padded, nonces);
   } finally {
     wipe(padded);
   }
 }
 
 export async function openChunk(keys: LayerKeys, index: number, envelope: Uint8Array): Promise<Bytes> {
-  if (envelope.length < ENVELOPE_OVERHEAD || envelope[0] !== VERSION || envelope[1] !== KIND_CHUNK) {
-    throw new Error("bad chunk");
-  }
+  if (envelope.length < ENVELOPE_OVERHEAD || envelope[0] !== VERSION) throw new Error("bad chunk");
   const padded = await openLayers(keys, envelope, chunkAad(index));
   try {
     return unpad(padded, CHUNK_BUCKETS);

@@ -39,7 +39,7 @@ const hex = m.toHex;
 const fixedNonce = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (seed + i * 7) & 0xff);
 
 const out: any = {
-  protocol: 1,
+  protocol: 2,
   salt: hex(await m.argon2Salt()),
   argon2id: m.ARGON2,
   sentences: [],
@@ -66,7 +66,7 @@ for (const c of cases) {
     burn_hash: await m.tokenHash(keys.burn),
     kind: c.kind,
     plaintext: new TextDecoder().decode(pt),
-    padded_length: m.pad(pt).length,
+    padded_length: m.pad(pt, m.MESSAGE_BUCKETS, Uint8Array.of(c.kind)).length,
     nonce_a: hex(nonces.a),
     nonce_b: hex(nonces.b),
     envelope: m.b64uEncode(env),

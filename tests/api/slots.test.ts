@@ -68,8 +68,8 @@ describe("post and collect", () => {
     const bad: Record<string, unknown>[] = [
       { ...ok, ttl: 601 },
       { ...ok, ttl: "600" },
-      { ...ok, envelope: fakeEnvelope(3) },
-      { ...ok, envelope: fakeEnvelope(1, 5000) },
+      { ...ok, envelope: fakeEnvelope(4096, 1) },
+      { ...ok, envelope: fakeEnvelope(5000) },
       { ...ok, envelope: "AQE" },
       { ...ok, burn_hash: "short" },
       { ...ok, blobs: Array.from({ length: 11 }, () => b64u(rand(16))) },
@@ -87,12 +87,12 @@ describe("post and collect", () => {
     }
   });
 
-  it("accepts all three envelope sizes and decoy kind", async () => {
-    for (const [kind, size] of [[1, 4096], [1, 16384], [2, 65536]] as const) {
+  it("accepts all three envelope sizes", async () => {
+    for (const size of [4096, 16384, 65536]) {
       const loc = b64u(rand(32));
       const r = await call(`/v1/slots/${loc}`, {
         method: "POST",
-        body: JSON.stringify({ envelope: fakeEnvelope(kind, size), burn_hash: b64u(rand(32)), kill_hash: b64u(rand(32)), ttl: 600, blobs: [] }),
+        body: JSON.stringify({ envelope: fakeEnvelope(size), burn_hash: b64u(rand(32)), kill_hash: b64u(rand(32)), ttl: 600, blobs: [] }),
       });
       expect(r.status).toBe(201);
     }
@@ -297,6 +297,23 @@ describe("rate limits", () => {
     expect((await call(`/v1/slots/${b64u(rand(32))}`, { ip: newIp() })).status).toBe(404);
   });
 
+  it("counts slot creation against the same 5-per-minute limit as collection", async () => {
+    const ip = newIp();
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) statuses.push((await call(`/v1/slots/${b64u(rand(32))}`, { ip })).status);
+    for (let i = 0; i < 3; i++) statuses.push((await postSlot({ ip })).res.status);
+    expect(statuses).toEqual([404, 404, 404, 201, 201, 429]);
+  });
+
+  it("keeps burn and kill on the 20-per-minute POST limit", async () => {
+    const ip = newIp();
+    const statuses: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      statuses.push((await call(`/v1/slots/${b64u(rand(32))}/burn`, { method: "POST", body: "{}", ip })).status);
+    }
+    expect(statuses.every((s) => s === 204)).toBe(true);
+  });
+
   it("allows 20 POSTs per minute per IP, then 429", async () => {
     const ip = newIp();
     const statuses: number[] = [];
@@ -321,12 +338,11 @@ describe("blobs", () => {
 
   it("accepts a full 1 MiB chunk and refuses anything larger or not a chunk", async () => {
     expect((await call("/v1/blobs", { method: "POST", body: fakeChunk(1048576) })).status).toBe(201);
-    const big = new Uint8Array(1048576 + 71);
-    big[0] = 1;
-    big[1] = 3;
+    const big = new Uint8Array(1048576 + 70);
+    big[0] = 2;
     expect((await call("/v1/blobs", { method: "POST", body: big })).status).toBe(400);
     const notChunk = fakeChunk();
-    notChunk[1] = 1;
+    notChunk[0] = 1;
     expect((await call("/v1/blobs", { method: "POST", body: notChunk })).status).toBe(400);
   });
 

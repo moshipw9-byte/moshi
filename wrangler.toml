@@ -28,8 +28,9 @@ binding = "BLOBS"
 bucket_name = "moshi-blobs"
 
 # BRIEF 7.2. Keyed on the connecting IP in Cloudflare's in-memory counter only.
+# SLOT_LIMIT covers slot GET and slot creation POST together (DECISIONS.md D-021).
 [[ratelimits]]
-name = "SLOT_GET_LIMIT"
+name = "SLOT_LIMIT"
 namespace_id = "1001"
 simple = { limit = 5, period = 60 }
 
