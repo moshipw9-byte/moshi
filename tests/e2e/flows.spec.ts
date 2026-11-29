@@ -331,24 +331,19 @@ test("index.html carries integrity on every script and stylesheet, and security 
   await ctx.close();
 });
 
-test("too many attempts shows the wait message", async ({ browser }) => {
-  // The limiter counts in fixed one-minute windows, so a run that straddles a boundary may
-  // get up to 10 attempts through. The wait message must appear within 11.
+test("a rate-limited attempt shows the wait message", async ({ browser }) => {
+  // The limit itself (30 a minute) is tested against the Worker in tests/api. Here the server's
+  // 429 is simulated, so that the browser test does not need 31 slow key derivations.
   const ctx = await newContext(browser);
   const p = await ctx.newPage();
-  let limited = false;
-  for (let i = 0; i < 11 && !limited; i++) {
-    await p.goto("/");
-    await p.getByRole("button", { name: "Collect a message" }).click();
-    await p.getByLabel("The sentence").fill(`nobody wrote this sentence number ${i} today ok`);
-    await p.getByRole("button", { name: "Open the message" }).click();
-    const outcome = await Promise.race([
-      p.getByRole("heading", { name: "No message is waiting under that sentence" }).waitFor({ timeout: 60_000 }).then(() => "nothing"),
-      p.getByText("Please wait a few minutes before trying again.").waitFor({ timeout: 60_000 }).then(() => "limited"),
-    ]);
-    limited = outcome === "limited";
-    if (limited) expect(i).toBeGreaterThanOrEqual(5);
-  }
-  expect(limited).toBe(true);
+  await p.route("**/v1/slots/**", (r) =>
+    r.fulfill({ status: 429, contentType: "application/json", body: '{"error":"rate_limited"}' }),
+  );
+  await p.goto("/");
+  await p.getByRole("button", { name: "Collect a message" }).click();
+  await p.getByLabel("The sentence").fill("nobody wrote this sentence at any time today ok");
+  await p.getByRole("button", { name: "Open the message" }).click();
+  await expect(p.getByRole("alert")).toContainText("Please wait a few minutes before trying again.", { timeout: 60_000 });
+  await expect(p.getByRole("alert")).toContainText("share the same internet connection");
   await ctx.close();
 });

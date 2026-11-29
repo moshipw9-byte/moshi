@@ -287,22 +287,22 @@ describe("uniform 404", () => {
 });
 
 describe("rate limits", () => {
-  it("allows 5 slot GETs per minute per IP, then 429", async () => {
+  it("allows 30 slot GETs per minute per IP, then 429", async () => {
     const ip = newIp();
     const statuses: number[] = [];
-    for (let i = 0; i < 7; i++) statuses.push((await call(`/v1/slots/${b64u(rand(32))}`, { ip })).status);
-    expect(statuses.slice(0, 5)).toEqual([404, 404, 404, 404, 404]);
-    expect(statuses.slice(5)).toEqual([429, 429]);
+    for (let i = 0; i < 32; i++) statuses.push((await call(`/v1/slots/${b64u(rand(32))}`, { ip })).status);
+    expect(statuses.slice(0, 30).every((s) => s === 404)).toBe(true);
+    expect(statuses.slice(30)).toEqual([429, 429]);
     // A different address is unaffected.
     expect((await call(`/v1/slots/${b64u(rand(32))}`, { ip: newIp() })).status).toBe(404);
   });
 
-  it("counts slot creation against the same 5-per-minute limit as collection", async () => {
+  it("counts slot creation against the same 30-per-minute limit as collection", async () => {
     const ip = newIp();
     const statuses: number[] = [];
-    for (let i = 0; i < 3; i++) statuses.push((await call(`/v1/slots/${b64u(rand(32))}`, { ip })).status);
+    for (let i = 0; i < 28; i++) statuses.push((await call(`/v1/slots/${b64u(rand(32))}`, { ip })).status);
     for (let i = 0; i < 3; i++) statuses.push((await postSlot({ ip })).res.status);
-    expect(statuses).toEqual([404, 404, 404, 201, 201, 429]);
+    expect(statuses.slice(28)).toEqual([201, 201, 429]);
   });
 
   it("keeps burn and kill on the 20-per-minute POST limit", async () => {
