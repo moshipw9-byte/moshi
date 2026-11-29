@@ -172,3 +172,36 @@ An end-to-end test now collects with the new sentence too early, and checks both
 The reply screen's checkbox now reads "Switch to a new sentence after this reply", with a hint in the same words. The Read screen's panel is headed "Your contact switched to a new sentence". This replaces the wording in D-042.
 
 **D-044: Collecting and creating are limited to 30 a minute per address, not 5.** Decided by the owner on 2026-11-29. This changes brief 7.2 and supersedes the limit in D-021; the sharing of one counter by both actions stays. The reason is that many mobile networks put hundreds or thousands of phones behind one shared address (carrier-grade NAT). At 5 a minute, strangers on the same network would lock each other out; one person testing alone also ran into the limit within a minute. The protection given up is negligible: generated sentences carry about 90 bits and typed ones at least 2^60, so guessing through the website is hopeless at either rate. `burn`, `kill` and blob uploads stay at 20 a minute; milestone 4 will review the upload limit, because one message may need up to 10 chunks. The wait message now adds that it can be caused by people sharing a connection. The browser test now simulates a `429`; the limits themselves are tested against the Worker.
+
+## Files (milestone 4)
+
+**D-045: The limit for burn, kill and uploads is 60 a minute per address, not 20.** One message can need up to 10 chunk uploads, and phones on shared mobile addresses share the counter (the same reasoning as D-044). Changes brief 7.2.
+
+**D-046: A file's type is decided by its bytes, never by its name.** JPEG, PNG, WebP and PDF are recognised by their signatures. A zip is accepted only if it is a DOCX (`word/` part), an XLSX (`xl/` part) or an ODT (`mimetype` entry). Plain text must be UTF-8 without null bytes, with a `.txt` name or the `text/plain` type. Everything else is refused, including office files with macros and password-protected PDFs, with a reason the user can act on. File names are reduced to the last path part. Control and direction-override characters are removed, the name is shortened to 120 characters, and the correct extension is added if it is missing.
+
+**D-047: What each cleaner removes.**
+- **Images** are redrawn on a canvas and encoded again in the same format; WebP becomes PNG where the browser cannot encode WebP. The browser applies the EXIF rotation while decoding, so the picture keeps its orientation. EXIF, XMP, IPTC, comments, text chunks and colour profiles are all lost. The longest side is limited to 4,096 px, to protect memory on 2 GB phones.
+- **PDF** (pdf-lib, loaded on demand): the Info dictionary, document and page XMP, PieceInfo, annotation authors and dates, and the file ID are removed. Every object the document no longer reaches is then deleted, because otherwise old metadata left by incremental saves is written out again.
+- **DOCX, XLSX, ODT** (fflate, loaded on demand):
+  - document properties are emptied;
+  - comment authors, initials and dates are removed, and the comment text is emptied, while the comments' anchors stay so the file still opens;
+  - tracked-change authors and dates are removed, and the changes themselves stay;
+  - the people lists are emptied, along with Excel's saved folder path, Word's template path and LibreOffice's printer settings;
+  - the zip is rebuilt with a fixed date on every entry, and the ODT `mimetype` stays first and uncompressed.
+
+  Excel table names are kept, because Excel requires them. Rejected options: SharePoint `customXml` parts are left as they are, because their schema varies and emptying them can break documents. Revision-session IDs (`w:rsid`) are left too: they are random numbers, not names.
+- **Text** is passed through unchanged.
+
+The Write screen tells the user, for each file, that visible content (faces in a photo, names written in a document) is not changed.
+
+**D-048: `fflate` 0.8.2 is a runtime dependency.** It is about 8 KB compressed, and loaded only when an office file is attached. DOCX, XLSX and ODT files are zip archives, and the browser has no built-in way to rebuild a zip archive. `pdf-lib` 1.17.1 is named by the brief.
+
+**D-049: Upload order, download order, and when the server copy is destroyed.**
+- **Sending:** files are cleaned when chosen. On sending, each file gets a fresh 32-byte key and is uploaded chunk by chunk before the slot is posted. The slot lists every chunk id, so destroying the slot deletes the files.
+- **Failed sends:** if a send fails part-way, the chunks already uploaded have no slot. The R2 lifecycle rule deletes them after 31 days.
+- **Collecting:** files are downloaded and decrypted straight after the message opens, with three tries each. The server copy is destroyed only when every file has arrived (brief 3). If a file fails, the reader can press Try again within the 10-minute lock.
+- **Destruction regardless:** Reply, Close and forget, and Leave now destroy the server copy whether or not the files have arrived.
+- **On the reader's phone:** decrypted files are held in memory as `Blob`s, which cannot be overwritten, and are released when the page forgets the session.
+- **Viewing and saving:** photos and plain text can be viewed inside the page without saving. Saving goes through a `blob:` URL that is revoked 250 ms after the download starts; some browsers fail if it is revoked in the same moment.
+
+**D-050: Size at milestone 4** (compressed): core JavaScript and CSS 21.7 KB; first load 87.5 KB; PDF cleaner 174 KB and office cleaner 7.5 KB, each loaded only when such a file is attached.

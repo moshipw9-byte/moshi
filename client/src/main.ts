@@ -17,6 +17,7 @@ import {
   type SlotKeys,
 } from "../../crypto/index.ts";
 import * as api from "./api.ts";
+import * as files from "./files.ts";
 import * as i18n from "./i18n.ts";
 import { KdfError, keysFromSentence, wasmAvailable } from "./kdf.ts";
 import { check, generateSentence, type Verdict } from "./sentence.ts";
@@ -36,6 +37,7 @@ type Screen = "home" | "safety" | "write" | "sentence" | "sent" | "collect" | "r
 interface Draft {
   text: string;
   ttl: number;
+  files: files.Prepared[];
 }
 
 interface Session {
@@ -43,9 +45,17 @@ interface Session {
   sentence: string;
   keys: SlotKeys;
   message: Plaintext;
+  locator: string;
+  /** Downloaded files, in the order of message.files; null while missing. */
+  received: (files.Received | null)[];
+  /** Whether the server copy has been destroyed. */
+  burned: boolean;
+  /** blob: URL of an image being viewed, revoked when hidden. */
+  viewUrl?: string;
 }
 
-let draft: Draft = { text: "", ttl: DEFAULT_TTL };
+let draft: Draft = { text: "", ttl: DEFAULT_TTL, files: [] };
+let preparing = 0;
 /** The last generated sentence on each sentence screen, to tell generated from typed. */
 const generated = { post: "", reply: "" };
 let lastSentSentence = "";
@@ -150,10 +160,19 @@ function siteName(): string {
 /** Clear every sensitive value held by the page. Used by Leave now, Done and Close and forget. */
 function forgetEverything(): void {
   if (session) {
+    // Leaving early must not leave the message waiting on the server.
+    if (!session.burned) void api.burnSlot(session.locator, b64uEncode(session.keys.burn));
+    if (session.viewUrl) URL.revokeObjectURL(session.viewUrl);
     wipeKeys(session.keys);
     session = null;
   }
-  draft = { text: "", ttl: DEFAULT_TTL };
+  for (const f of draft.files) wipe(f.data);
+  draft = { text: "", ttl: DEFAULT_TTL, files: [] };
+  $("file-list").replaceChildren();
+  $("read-file-list").replaceChildren();
+  $("files-total").textContent = "";
+  $("files-status").textContent = "";
+  setError("files-error", "");
   generated.post = "";
   generated.reply = "";
   lastSentSentence = "";
@@ -239,7 +258,7 @@ async function suggest(which: "post" | "reply"): Promise<void> {
 
 // --------------------------------------------------------------- posting
 
-async function seal(keys: SlotKeys, plaintext: Plaintext, ttl: number): Promise<api.Result<null>> {
+async function seal(keys: SlotKeys, plaintext: Plaintext, ttl: number, blobs: string[] = []): Promise<api.Result<null>> {
   const pt = encodePlaintext(plaintext);
   const kill = newKillToken();
   try {
@@ -249,7 +268,7 @@ async function seal(keys: SlotKeys, plaintext: Plaintext, ttl: number): Promise<
       burn_hash: await tokenHash(keys.burn),
       kill_hash: await tokenHash(kill),
       ttl,
-      blobs: [],
+      blobs,
     });
   } finally {
     wipe(pt, kill);
@@ -273,14 +292,31 @@ async function onSend(): Promise<void> {
   let keys: SlotKeys | undefined;
   try {
     keys = await keysFromSentence(sentence);
-    const res = await seal(keys, { v: 1, text: draft.text }, draft.ttl);
+    // Files go up first, so that the slot lists them and destroys them with the message.
+    let refs: import("../../crypto/index.ts").FileRef[] = [];
+    if (draft.files.length) {
+      const up = await files.upload(draft.files, (done, total) => {
+        button.textContent = i18n.t("sentence.uploading", { done, total });
+        setStatus(i18n.t("sentence.uploading", { done, total }));
+      });
+      if (!up.ok) {
+        setError("sentence-error", errorText(up.error));
+        return;
+      }
+      refs = up.value;
+    }
+    const blobs = refs.flatMap((r) => r.blob.split("."));
+    const res = await seal(keys, { v: 1, text: draft.text, files: refs }, draft.ttl, blobs);
+    for (const r of refs) r.key = "";
     if (!res.ok) {
       setError("sentence-error", errorText(res.error));
       return;
     }
     const expires = Date.now() + draft.ttl * 1000;
     lastSentSentence = sentence;
-    draft = { text: "", ttl: DEFAULT_TTL };
+    for (const f of draft.files) wipe(f.data);
+    draft = { text: "", ttl: DEFAULT_TTL, files: [] };
+    renderDraftFiles();
     $<HTMLTextAreaElement>("msg").value = "";
     field.value = "";
     generated.post = "";
@@ -355,12 +391,12 @@ async function onOpen(): Promise<void> {
     } finally {
       wipe(envelope);
     }
-    // Destroy the copy on the server now that it is safely in memory.
-    void api.burnSlot(locator, b64uEncode(keys.burn));
     field.value = "";
-    session = { sentence, keys, message };
+    session = { sentence, keys, message, locator, received: (message.files ?? []).map(() => null), burned: false };
     keep = true;
     showRead();
+    // Files are downloaded and decrypted first; only then is the server copy destroyed (BRIEF 3).
+    void fetchFiles();
   } catch (e) {
     setError("collect-error", errorText(e instanceof KdfError ? e.kind : "failed"));
   } finally {
@@ -376,7 +412,184 @@ function showRead(): void {
   $("read-next").hidden = !next;
   $("read-next-sentence").textContent = next;
   $("copy-status").textContent = "";
+  renderReadFiles();
   show("read");
+}
+
+async function burnNow(): Promise<void> {
+  if (!session || session.burned) return;
+  session.burned = true;
+  await api.burnSlot(session.locator, b64uEncode(session.keys.burn));
+}
+
+async function fetchFiles(): Promise<void> {
+  const s = session;
+  if (!s) return;
+  const refs = s.message.files ?? [];
+  if (refs.length) $("read-files-status").textContent = i18n.t("read.files_loading");
+  for (let i = 0; i < refs.length; i++) {
+    if (s.received[i]) continue;
+    const res = await files.download(refs[i]!);
+    if (session !== s) return;
+    if (res.ok) s.received[i] = res.value;
+    renderReadFiles();
+  }
+  $("read-files-status").textContent = "";
+  if (s.received.every(Boolean)) await burnNow();
+}
+
+function renderReadFiles(): void {
+  const s = session;
+  const list = $("read-file-list");
+  const refs = s?.message.files ?? [];
+  $("read-files").hidden = refs.length === 0;
+  if (!s) return list.replaceChildren();
+  list.replaceChildren(
+    ...refs.map((ref, i) => {
+      const got = s.received[i];
+      const li = document.createElement("li");
+      li.className = "file-item";
+      const head = document.createElement("div");
+      head.className = "file-head";
+      const name = document.createElement("span");
+      name.className = "file-name notranslate";
+      name.translate = false;
+      name.textContent = ref.name;
+      const size = document.createElement("span");
+      size.className = "file-size";
+      size.textContent = files.formatSize(ref.size, i18n.code() === "en" ? "en-GB" : i18n.code());
+      head.append(name, size);
+      li.append(head);
+      const actions = document.createElement("div");
+      actions.className = "file-actions";
+      const viewer = document.createElement("div");
+      viewer.className = "viewer notranslate";
+      viewer.translate = false;
+      viewer.hidden = true;
+      if (got) {
+        if (got.type.startsWith("image/") || got.type === "text/plain") {
+          const view = button("btn secondary", i18n.t("read.view"));
+          view.setAttribute("aria-expanded", "false");
+          view.addEventListener("click", async () => {
+            const open = viewer.hidden;
+            if (s.viewUrl) URL.revokeObjectURL(s.viewUrl);
+            s.viewUrl = undefined;
+            viewer.replaceChildren();
+            if (open) {
+              if (got.type === "text/plain") {
+                const pre = document.createElement("pre");
+                pre.textContent = await got.blob.text();
+                viewer.append(pre);
+              } else {
+                s.viewUrl = URL.createObjectURL(got.blob);
+                const img = document.createElement("img");
+                img.alt = got.name;
+                img.src = s.viewUrl;
+                viewer.append(img);
+              }
+            }
+            viewer.hidden = !open;
+            view.textContent = i18n.t(open ? "read.hide" : "read.view");
+            view.setAttribute("aria-expanded", String(open));
+          });
+          actions.append(view);
+        }
+        const save = button("btn secondary", i18n.t("read.save"));
+        save.addEventListener("click", () => files.saveToDevice(got));
+        actions.append(save);
+      } else if (!$("read-files-status").textContent) {
+        const p = document.createElement("p");
+        p.className = "small warn-text";
+        p.textContent = i18n.t("read.file_failed");
+        const retry = button("btn secondary", i18n.t("read.retry"));
+        retry.addEventListener("click", () => void fetchFiles());
+        li.append(p);
+        actions.append(retry);
+      }
+      li.append(actions, viewer);
+      return li;
+    }),
+  );
+}
+
+function button(cls: string, label: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = cls;
+  b.textContent = label;
+  return b;
+}
+
+// ------------------------------------------------------------- write files
+
+function noteKey(kind: files.Kind): string {
+  if (kind === "jpeg" || kind === "png" || kind === "webp") return "safety.files_note_image";
+  if (kind === "pdf") return "safety.files_note_pdf";
+  if (kind === "text") return "safety.files_note_text";
+  return "safety.files_note_office";
+}
+
+function renderDraftFiles(): void {
+  const locale = i18n.code() === "en" ? "en-GB" : i18n.code();
+  $("file-list").replaceChildren(
+    ...draft.files.map((f) => {
+      const li = document.createElement("li");
+      li.className = "file-item";
+      const head = document.createElement("div");
+      head.className = "file-head";
+      const name = document.createElement("span");
+      name.className = "file-name notranslate";
+      name.translate = false;
+      name.textContent = f.name;
+      const size = document.createElement("span");
+      size.className = "file-size";
+      size.textContent = files.formatSize(f.data.length, locale);
+      const remove = button("file-remove", i18n.t("files.remove"));
+      remove.setAttribute("aria-label", i18n.t("files.remove_label", { name: f.name }));
+      remove.addEventListener("click", () => {
+        wipe(f.data);
+        draft.files = draft.files.filter((x) => x !== f);
+        renderDraftFiles();
+        $("file-choose").focus();
+      });
+      head.append(name, size, remove);
+      const note = document.createElement("p");
+      note.className = "small muted";
+      note.textContent = i18n.t(noteKey(f.kind));
+      li.append(head, note);
+      return li;
+    }),
+  );
+  const used = draft.files.reduce((n, f) => n + f.data.length, 0);
+  $("files-total").textContent = draft.files.length
+    ? i18n.t("files.total", { size: files.formatSize(used, locale) })
+    : "";
+}
+
+async function onFilesChosen(list: FileList | null): Promise<void> {
+  if (!list || !list.length) return;
+  setError("files-error", "");
+  const errors: string[] = [];
+  for (const file of Array.from(list)) {
+    preparing++;
+    $("files-status").textContent = i18n.t("files.preparing", { name: file.name });
+    try {
+      const f = await files.prepare(file);
+      if (files.totalChunks([...draft.files, f]) > files.MAX_CHUNKS) {
+        wipe(f.data);
+        throw new files.FileRefused("too_many");
+      }
+      draft.files.push(f);
+      renderDraftFiles();
+    } catch (e) {
+      const reason = e instanceof files.FileRefused ? e.reason : "broken";
+      errors.push(i18n.t(`files.refused_${reason}`, { name: file.name }));
+    } finally {
+      preparing--;
+    }
+  }
+  $("files-status").textContent = "";
+  setError("files-error", errors.join(" "));
 }
 
 async function onCopy(): Promise<void> {
@@ -429,6 +642,8 @@ async function onReplySend(): Promise<void> {
   setBusy(button, true, "reply.send", "reply.working");
   let keys: SlotKeys | undefined;
   try {
+    // The slot must be empty before a reply can go into it.
+    await burnNow();
     keys = target === session.sentence ? session.keys : await keysFromSentence(target);
     const res = await seal(keys, { v: 1, text, next_sentence: nextSentence || undefined }, ttl);
     if (!res.ok) {
@@ -461,7 +676,9 @@ async function onWriteNext(): Promise<void> {
   if (chars(text) > MAX_TEXT_CHARS) {
     return setError("write-error", i18n.t("write.too_long", { over: chars(text) - MAX_TEXT_CHARS }));
   }
-  draft = { text, ttl: Number($<HTMLSelectElement>("ttl").value) };
+  if (preparing > 0) return;
+  draft.text = text;
+  draft.ttl = Number($<HTMLSelectElement>("ttl").value);
   show("sentence");
   if (!$<HTMLTextAreaElement>("sentence").value) await suggest("post");
 }
@@ -550,6 +767,14 @@ async function init(): Promise<void> {
     show(currentScreen);
   });
   $("msg").addEventListener("input", () => updateCount("msg", "msg-count"));
+  const fileInput = $<HTMLInputElement>("file-input");
+  fileInput.accept = files.ACCEPT;
+  $("file-choose").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    const chosen = fileInput.files;
+    await onFilesChosen(chosen);
+    fileInput.value = "";
+  });
   $("reply-text").addEventListener("input", () => updateCount("reply-text", "reply-count"));
   $("write-next").addEventListener("click", () => void onWriteNext());
   $("suggest").addEventListener("click", () => void suggest("post"));

@@ -21,7 +21,9 @@
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
     "@zxcvbn-ts/language-en": "4.1.2",
-    "hash-wasm": "4.13.0"
+    "fflate": "0.8.2",
+    "hash-wasm": "4.13.0",
+    "pdf-lib": "1.17.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.8.5",

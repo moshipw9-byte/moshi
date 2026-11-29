@@ -28,6 +28,7 @@ binding = "BLOBS"
 bucket_name = "moshi-blobs"
 
 # BRIEF 7.2. Keyed on the connecting IP in Cloudflare's in-memory counter only.
+# POST_LIMIT (burn, kill, blob uploads) is 60 a minute (DECISIONS.md D-045).
 # SLOT_LIMIT covers slot GET and slot creation POST together, 30 a minute (DECISIONS.md D-021, D-044).
 [[ratelimits]]
 name = "SLOT_LIMIT"
@@ -37,7 +38,7 @@ simple = { limit = 30, period = 60 }
 [[ratelimits]]
 name = "POST_LIMIT"
 namespace_id = "1002"
-simple = { limit = 20, period = 60 }
+simple = { limit = 60, period = 60 }
 
 # BRIEF 7.3: no logs, no traces, no observability.
 [observability]

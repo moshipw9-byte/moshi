@@ -305,7 +305,7 @@ describe("rate limits", () => {
     expect(statuses.slice(28)).toEqual([201, 201, 429]);
   });
 
-  it("keeps burn and kill on the 20-per-minute POST limit", async () => {
+  it("keeps burn and kill on the 60-per-minute POST limit", async () => {
     const ip = newIp();
     const statuses: number[] = [];
     for (let i = 0; i < 8; i++) {
@@ -314,14 +314,14 @@ describe("rate limits", () => {
     expect(statuses.every((s) => s === 204)).toBe(true);
   });
 
-  it("allows 20 POSTs per minute per IP, then 429", async () => {
+  it("allows 60 POSTs per minute per IP, then 429", async () => {
     const ip = newIp();
     const statuses: number[] = [];
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 62; i++) {
       statuses.push((await call(`/v1/blobs`, { method: "POST", body: fakeChunk(), ip })).status);
     }
-    expect(statuses.filter((s) => s === 201).length).toBe(20);
-    expect(statuses.slice(20)).toEqual([429, 429]);
+    expect(statuses.filter((s) => s === 201).length).toBe(60);
+    expect(statuses.slice(60)).toEqual([429, 429]);
   });
 });
 

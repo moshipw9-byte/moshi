@@ -71,3 +71,41 @@ async function destroy(path: string, body: unknown): Promise<void> {
 
 export const burnSlot = (locator: string, burn: string) => destroy(`/v1/slots/${locator}/burn`, { burn });
 export const killSlot = (locator: string, kill: string) => destroy(`/v1/slots/${locator}/kill`, { kill });
+
+export async function postBlob(chunk: Uint8Array): Promise<Result<string>> {
+  const res = await request("/v1/blobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: chunk as BodyInit,
+  });
+  if (res?.status === 201) {
+    try {
+      const body = (await res.json()) as { blob?: unknown };
+      if (typeof body.blob === "string") return { ok: true, value: body.blob };
+    } catch {
+      /* fall through */
+    }
+    return { ok: false, error: "server" };
+  }
+  return { ok: false, error: failure(res) };
+}
+
+/** Downloads are retried, because a reader on a weak connection has 10 minutes to finish. */
+export async function getBlob(id: string): Promise<Result<Uint8Array>> {
+  let last: Failure = "network";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await request(`/v1/blobs/${id}`);
+    if (res?.status === 200) {
+      try {
+        return { ok: true, value: new Uint8Array(await res.arrayBuffer()) };
+      } catch {
+        last = "network";
+      }
+    } else {
+      last = failure(res);
+      if (last === "not_found") break;
+    }
+    await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+  }
+  return { ok: false, error: last };
+}
