@@ -139,6 +139,17 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   await b.getByRole("button", { name: "Lock and send the reply" }).click();
   await expect(b.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
   await expect(b.locator("#sent-next-sentence")).toHaveText(next);
+  // The replier is told plainly which sentence opens the reply (the old one), and that the new one comes after.
+  await expect(b.getByText("They open this reply with the sentence you both already know. Not the new one.")).toBeVisible();
+  await expect(b.getByRole("heading", { name: "After that, you both use the new sentence" })).toBeVisible();
+
+  // Collecting with the NEW sentence finds nothing yet, and the screen explains why.
+  const early = await newContext(browser);
+  const e = await early.newPage();
+  await collect(e, next);
+  await expect(e.getByRole("heading", { name: "No message is waiting under that sentence" })).toBeVisible();
+  await expect(e.getByText("A reply that sets a new sentence still waits under the old sentence.")).toBeVisible();
+  await early.close();
   await assertNoStorage(b);
 
   // The sender collects the reply under the original sentence and learns the new one.

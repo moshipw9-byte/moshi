@@ -157,3 +157,10 @@ This first deployment has no static files (see O-005). The API was deployed from
 3. `scripts/check-live.mjs` runs after each deployment. It fetches the page as a mobile browser would, and compares the page and every asset byte for byte with the build. It fails on any difference, on any third-party script or stylesheet, and on a wrong `Cache-Control` header. Run before the fix, it reported exactly the injected script; all assets matched.
 
 **D-041: The public domain is `moshi.pw`.** The owner attached it to the Worker as a Custom Domain. Points to confirm before launch: WHOIS privacy (brief 13), and whether `.pw` addresses are blocked by networks that users rely on (see O-008).
+
+**D-042: Clearer wording about which sentence opens a reply.** In owner testing, a reply was "not found" because it was collected with the new sentence carried inside it, rather than with the old sentence it was placed under. The behaviour was correct (D-028); the wording invited the mistake. Three screens now say it plainly:
+- the replier's Sent up screen has a panel headed "Which sentence opens this reply" ("the sentence you both already know. Not the new one"), and the new-sentence panel is headed "After that, you both use the new sentence";
+- the hint under the reply screen's checkbox says the same;
+- No message waiting adds: "A reply that sets a new sentence still waits under the old sentence."
+
+An end-to-end test now collects with the new sentence too early, and checks both the empty result and the explanation.
