@@ -11,3 +11,4 @@ secrets/
 test-results/
 playwright-report/
 coverage/
+*.bundle
