@@ -297,14 +297,14 @@ function showSent(opts: { expires: number; reply: boolean; nextSentence: string 
   $("sent-lead").textContent = i18n.t(opts.reply ? "sent.reply_lead" : "sent.lead");
   $("sent-expires").textContent = formatExpiry(opts.expires);
   $("sent-tell").hidden = opts.reply;
-  $("sent-same").hidden = !opts.reply;
+  $("sent-steps").hidden = !opts.reply;
   $("sent-tell-body").textContent = i18n.t("sent.tell_body", { domain: siteName() });
   const toggle = $<HTMLButtonElement>("sent-toggle");
   toggle.textContent = i18n.t("sent.show_sentence");
   toggle.setAttribute("aria-expanded", "false");
   $("sent-sentence").hidden = true;
   $("sent-sentence").textContent = "";
-  $("sent-next").hidden = !opts.nextSentence;
+  $("sent-step-2").hidden = !opts.nextSentence;
   $("sent-next-sentence").textContent = opts.nextSentence;
   show("sent");
   const smoke = document.querySelector<SVGElement>(".sent-smoke");

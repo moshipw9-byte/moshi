@@ -164,3 +164,9 @@ This first deployment has no static files (see O-005). The API was deployed from
 - No message waiting adds: "A reply that sets a new sentence still waits under the old sentence."
 
 An end-to-end test now collects with the new sentence too early, and checks both the empty result and the explanation.
+
+**D-043: The reply's Sent up screen shows "What happens next" in two numbered steps.** Owner review found that two separate panels (which sentence opens the reply, and the new sentence) still confused new users. They are replaced by one panel:
+1. "Now: your contact opens this reply with the sentence you both use today."
+2. "After that: you both use this new sentence for every message and reply", followed by the sentence and "Learn it now. It is not shown again."
+
+The reply screen's checkbox now reads "Switch to a new sentence after this reply", with a hint in the same words. The Read screen's panel is headed "Your contact switched to a new sentence". This replaces the wording in D-042.

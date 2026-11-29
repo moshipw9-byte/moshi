@@ -140,8 +140,9 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   await expect(b.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
   await expect(b.locator("#sent-next-sentence")).toHaveText(next);
   // The replier is told plainly which sentence opens the reply (the old one), and that the new one comes after.
-  await expect(b.getByText("They open this reply with the sentence you both already know. Not the new one.")).toBeVisible();
-  await expect(b.getByRole("heading", { name: "After that, you both use the new sentence" })).toBeVisible();
+  await expect(b.getByRole("heading", { name: "What happens next" })).toBeVisible();
+  await expect(b.getByText("Now: your contact opens this reply with the sentence you both use today.")).toBeVisible();
+  await expect(b.getByText("After that: you both use this new sentence for every message and reply.")).toBeVisible();
 
   // Collecting with the NEW sentence finds nothing yet, and the screen explains why.
   const early = await newContext(browser);
@@ -161,7 +162,7 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   await a.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(a.getByText("Your reply waits under the new sentence your contact set.")).toBeVisible();
   await a.getByLabel("Your reply").fill("Agreed.");
-  await a.getByLabel("Set a new sentence for next time").uncheck();
+  await a.getByLabel("Switch to a new sentence after this reply").uncheck();
   await a.getByRole("button", { name: "Lock and send the reply" }).click();
   await expect(a.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
   await collect(b, next);

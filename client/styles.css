@@ -152,6 +152,15 @@ body[data-has-back] .brand { display: none; }
   font-size: 18px; line-height: 1.55; min-height: 200px;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.steps { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; }
+.step-num {
+  flex: none; width: 28px; height: 28px; border-radius: 14px;
+  background: var(--primary); color: #FFFFFF; font-weight: 700; font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+}
+.step-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+.warn-text { color: var(--warn-text); font-weight: 700; }
 .sentence-box {
   background: var(--ground); border-radius: var(--radius-field);
   padding: 12px 14px; font-size: 15px; overflow-wrap: anywhere;

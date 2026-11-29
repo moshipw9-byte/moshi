@@ -161,14 +161,19 @@
           <button type="button" class="link" id="sent-toggle" aria-expanded="false" aria-controls="sent-sentence"></button>
           <p class="mono sentence-box notranslate" translate="no" id="sent-sentence" hidden></p>
         </div>
-        <div class="panel" id="sent-same" hidden>
-          <h2 data-i18n="sent.reply_collect_title"></h2>
-          <p data-i18n="sent.reply_same_sentence"></p>
-        </div>
-        <div class="panel warn" id="sent-next" hidden>
-          <h2 data-i18n="safety.sent_next_title"></h2>
-          <p data-i18n="safety.sent_next_body"></p>
-          <p class="mono sentence-box notranslate" translate="no" id="sent-next-sentence"></p>
+        <div class="panel" id="sent-steps" hidden>
+          <h2 data-i18n="sent.next_title"></h2>
+          <ol class="steps">
+            <li><span class="step-num" aria-hidden="true">1</span><p data-i18n="sent.step_open"></p></li>
+            <li id="sent-step-2" hidden>
+              <span class="step-num" aria-hidden="true">2</span>
+              <div class="step-body">
+                <p data-i18n="sent.step_switch"></p>
+                <p class="mono sentence-box notranslate" translate="no" id="sent-next-sentence"></p>
+                <p class="warn-text" data-i18n="safety.sent_step_learn"></p>
+              </div>
+            </li>
+          </ol>
         </div>
         <div class="panel warn" id="sent-own">
           <h2 data-i18n="safety.sent_own_title"></h2>
