@@ -1,11 +1,13 @@
 // Moshi client. One page at "/": screens are shown and hidden in place, so the URL,
 // the history and the title never change (BRIEF 10). Nothing is written to the device.
 import {
+  KIND_DECOY,
   KIND_MESSAGE,
   MAX_TEXT_CHARS,
   b64uDecode,
   b64uEncode,
   decodePlaintext,
+  normaliseSentence,
   encodePlaintext,
   newKillToken,
   openEnvelope,
@@ -29,7 +31,7 @@ const LEAVE_URL = "https://www.bbc.com/weather";
 const TTLS = [600, 3600, 86400, 604800, 2592000] as const;
 const DEFAULT_TTL = 86400;
 
-type Screen = "home" | "safety" | "write" | "sentence" | "sent" | "collect" | "read" | "reply" | "nothing" | "nowasm";
+type Screen = "home" | "safety" | "write" | "sentence" | "decoy" | "sent" | "collect" | "read" | "reply" | "nothing" | "nowasm";
 
 // ------------------------------------------------------------------ state
 // Everything sensitive lives in these variables and in form fields, and nowhere else.
@@ -38,7 +40,15 @@ interface Draft {
   text: string;
   ttl: number;
   files: files.Prepared[];
+  /** Optional decoy (BRIEF 8): its sentence and the harmless note it shows. */
+  decoy?: { sentence: string; note: string };
 }
+
+type Which = "post" | "reply" | "decoy";
+const FIELD: Record<Which, string> = { post: "sentence", reply: "reply-next", decoy: "decoy-sentence" };
+const METER: Record<Which, string> = { post: "", reply: "reply-", decoy: "decoy-" };
+/** Paired slot reference carried inside a plaintext: "<locator>.<kill token>" (DECISIONS.md D-053). */
+const KILL_REF = /^([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/;
 
 interface Session {
   /** The sentence the message was collected with. */
@@ -50,6 +60,8 @@ interface Session {
   received: (files.Received | null)[];
   /** Whether the server copy has been destroyed. */
   burned: boolean;
+  /** The kill request for a paired slot, which must finish before this slot is burned. */
+  killing: Promise<void>;
   /** blob: URL of an image being viewed, revoked when hidden. */
   viewUrl?: string;
 }
@@ -57,7 +69,8 @@ interface Session {
 let draft: Draft = { text: "", ttl: DEFAULT_TTL, files: [] };
 let preparing = 0;
 /** The last generated sentence on each sentence screen, to tell generated from typed. */
-const generated = { post: "", reply: "" };
+const generated: Record<Which, string> = { post: "", reply: "", decoy: "" };
+let lastDecoySentence = "";
 let lastSentSentence = "";
 let session: Session | null = null;
 let busy = false;
@@ -192,7 +205,11 @@ function forgetEverything(): void {
   setError("files-error", "");
   generated.post = "";
   generated.reply = "";
+  generated.decoy = "";
   lastSentSentence = "";
+  lastDecoySentence = "";
+  $("decoy-status").hidden = true;
+  $("decoy-link").hidden = false;
   document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("textarea, input[type=text]").forEach((f) => {
     f.value = "";
   });
@@ -212,10 +229,10 @@ function leaveNow(): void {
 
 // ------------------------------------------------------------------- meter
 
-function renderMeter(prefix: "" | "reply-", v: Verdict | null, checking = false): void {
-  const meter = $(prefix ? "reply-meter" : "meter");
-  const word = $(prefix ? "reply-meter-word" : "meter-word");
-  const text = $(prefix ? "reply-meter-text" : "meter-text");
+function renderMeter(prefix: string, v: Verdict | null, checking = false): void {
+  const meter = $(prefix + "meter");
+  const word = $(prefix + "meter-word");
+  const text = $(prefix + "meter-text");
   if (checking) {
     text.textContent = i18n.t("meter.checking");
     return;
@@ -251,7 +268,7 @@ function renderMeter(prefix: "" | "reply-", v: Verdict | null, checking = false)
   text.replaceChildren(level, msg);
 }
 
-async function assess(field: HTMLTextAreaElement, which: "post" | "reply"): Promise<Verdict> {
+async function assess(field: HTMLTextAreaElement, which: Which): Promise<Verdict> {
   const value = field.value;
   const isGenerated = generated[which] !== "" && value.trim() === generated[which];
   return check(value, { generated: isGenerated, english: i18n.code() === "en" });
@@ -265,21 +282,29 @@ function debounce(fn: () => void, ms: number): () => void {
   };
 }
 
-async function suggest(which: "post" | "reply"): Promise<void> {
-  const field = $<HTMLTextAreaElement>(which === "post" ? "sentence" : "reply-next");
+async function suggest(which: Which): Promise<void> {
+  const field = $<HTMLTextAreaElement>(FIELD[which]);
   generated[which] = await generateSentence();
   field.value = generated[which];
-  renderMeter(which === "post" ? "" : "reply-", await assess(field, which));
+  renderMeter(METER[which], await assess(field, which));
   $("sentence-english").hidden = i18n.code() === "en";
 }
 
 // --------------------------------------------------------------- posting
 
-async function seal(keys: SlotKeys, plaintext: Plaintext, ttl: number, blobs: string[] = []): Promise<api.Result<null>> {
+async function seal(
+  keys: SlotKeys,
+  plaintext: Plaintext,
+  ttl: number,
+  blobs: string[] = [],
+  kind: typeof KIND_MESSAGE | typeof KIND_DECOY = KIND_MESSAGE,
+  killToken?: Uint8Array,
+): Promise<api.Result<null>> {
   const pt = encodePlaintext(plaintext);
-  const kill = newKillToken();
+  // Without a decoy, nobody ever learns this slot's kill token: it is made and thrown away.
+  const kill = killToken ?? newKillToken();
   try {
-    const envelope = await sealEnvelope(keys, KIND_MESSAGE, pt);
+    const envelope = await sealEnvelope(keys, kind, pt);
     return await api.postSlot(b64uEncode(keys.locator), {
       envelope: b64uEncode(envelope),
       burn_hash: await tokenHash(keys.burn),
@@ -288,9 +313,12 @@ async function seal(keys: SlotKeys, plaintext: Plaintext, ttl: number, blobs: st
       blobs,
     });
   } finally {
-    wipe(pt, kill);
+    wipe(pt);
+    if (!killToken) wipe(kill);
   }
 }
+
+const killRef = (locator: Uint8Array, token: Uint8Array) => `${b64uEncode(locator)}.${b64uEncode(token)}`;
 
 async function onSend(): Promise<void> {
   if (busy) return;
@@ -305,10 +333,19 @@ async function onSend(): Promise<void> {
     return;
   }
   const sentence = field.value;
+  const decoy = draft.decoy;
+  if (decoy && normaliseSentence(decoy.sentence) === normaliseSentence(sentence)) {
+    setError("sentence-error", i18n.t("decoy.same"));
+    return;
+  }
   setBusy(button, true, "sentence.send", "sentence.working");
   let keys: SlotKeys | undefined;
+  let dkeys: SlotKeys | undefined;
+  const killReal = newKillToken();
+  const killDecoy = newKillToken();
   try {
     keys = await keysFromSentence(sentence);
+    if (decoy) dkeys = await keysFromSentence(decoy.sentence);
     // Files go up first, so that the slot lists them and destroys them with the message.
     let refs: import("../../crypto/index.ts").FileRef[] = [];
     if (draft.files.length) {
@@ -323,17 +360,36 @@ async function onSend(): Promise<void> {
       refs = up.value;
     }
     const blobs = refs.flatMap((r) => r.blob.split("."));
-    const res = await seal(keys, { v: 1, text: draft.text, files: refs }, draft.ttl, blobs);
+    // BRIEF 8: the decoy carries the real slot's kill reference, and the real message carries the decoy's.
+    // The decoy goes up first; if the real message then fails, the decoy is killed again.
+    if (decoy && dkeys) {
+      const dres = await seal(dkeys, { v: 1, text: decoy.note, kill: killRef(keys.locator, killReal) }, draft.ttl, [], KIND_DECOY, killDecoy);
+      if (!dres.ok) {
+        setError("sentence-error", errorText(dres.error));
+        return;
+      }
+    }
+    const res = await seal(
+      keys,
+      { v: 1, text: draft.text, files: refs, kill: dkeys ? killRef(dkeys.locator, killDecoy) : undefined },
+      draft.ttl,
+      blobs,
+      KIND_MESSAGE,
+      killReal,
+    );
     for (const r of refs) r.key = "";
     if (!res.ok) {
+      if (dkeys) void api.killSlot(b64uEncode(dkeys.locator), b64uEncode(killDecoy));
       setError("sentence-error", errorText(res.error));
       return;
     }
+    lastDecoySentence = decoy?.sentence ?? "";
     const expires = Date.now() + draft.ttl * 1000;
     lastSentSentence = sentence;
     for (const f of draft.files) wipe(f.data);
     draft = { text: "", ttl: DEFAULT_TTL, files: [] };
     renderDraftFiles();
+    clearDecoy();
     $<HTMLTextAreaElement>("msg").value = "";
     field.value = "";
     generated.post = "";
@@ -342,8 +398,58 @@ async function onSend(): Promise<void> {
     setError("sentence-error", errorText(e instanceof KdfError ? e.kind : "failed"));
   } finally {
     wipeKeys(keys);
+    wipeKeys(dkeys);
+    wipe(killReal, killDecoy);
     setBusy(button, false, "sentence.send", "sentence.working");
   }
+}
+
+// ------------------------------------------------------------------ decoy
+
+async function enterDecoy(): Promise<void> {
+  setError("decoy-error", "");
+  $<HTMLTextAreaElement>("decoy-note").value = draft.decoy?.note ?? $<HTMLTextAreaElement>("decoy-note").value;
+  show("decoy");
+  if (!$<HTMLTextAreaElement>("decoy-sentence").value) await suggest("decoy");
+}
+
+async function onDecoySave(): Promise<void> {
+  const field = $<HTMLTextAreaElement>("decoy-sentence");
+  const note = $<HTMLTextAreaElement>("decoy-note").value;
+  setError("decoy-error", "");
+  const verdict = await assess(field, "decoy");
+  renderMeter(METER.decoy, verdict);
+  if (!verdict.ok) {
+    setError("decoy-error", $("decoy-meter-text").lastChild?.textContent ?? "");
+    return field.focus();
+  }
+  if (normaliseSentence(field.value) === normaliseSentence($<HTMLTextAreaElement>("sentence").value)) {
+    setError("decoy-error", i18n.t("decoy.same"));
+    return field.focus();
+  }
+  if (!note.trim()) {
+    setError("decoy-error", i18n.t("decoy.note_empty"));
+    return $("decoy-note").focus();
+  }
+  if (chars(note) > MAX_TEXT_CHARS) {
+    return setError("decoy-error", i18n.t("write.too_long", { over: chars(note) - MAX_TEXT_CHARS }));
+  }
+  draft.decoy = { sentence: field.value.trim(), note };
+  renderDecoyStatus();
+  show("sentence");
+}
+
+function clearDecoy(): void {
+  draft.decoy = undefined;
+  generated.decoy = "";
+  $<HTMLTextAreaElement>("decoy-sentence").value = "";
+  $<HTMLTextAreaElement>("decoy-note").value = "";
+  renderDecoyStatus();
+}
+
+function renderDecoyStatus(): void {
+  $("decoy-status").hidden = !draft.decoy;
+  $("decoy-link").hidden = !!draft.decoy;
 }
 
 function showSent(opts: { expires: number; reply: boolean; nextSentence: string }): void {
@@ -357,8 +463,11 @@ function showSent(opts: { expires: number; reply: boolean; nextSentence: string 
   const toggle = $<HTMLButtonElement>("sent-toggle");
   toggle.textContent = i18n.t("sent.show_sentence");
   toggle.setAttribute("aria-expanded", "false");
-  $("sent-sentence").hidden = true;
+  $("sent-sentences").hidden = true;
   $("sent-sentence").textContent = "";
+  $("sent-decoy-sentence").textContent = "";
+  $("sent-decoy-step").hidden = opts.reply || !lastDecoySentence;
+  $("sent-last-num").textContent = !opts.reply && lastDecoySentence ? "4" : "3";
   $("sent-step-2").hidden = !opts.nextSentence;
   $("sent-next-sentence").textContent = opts.nextSentence;
   show("sent");
@@ -411,7 +520,10 @@ async function onOpen(): Promise<void> {
       wipe(envelope);
     }
     field.value = "";
-    session = { sentence, keys, message, locator, received: (message.files ?? []).map(() => null), burned: false };
+    // A paired slot (BRIEF 8): collecting either one kills the other, before this one is burned.
+    const pair = message.kill ? KILL_REF.exec(message.kill) : null;
+    const killing = pair ? api.killSlot(pair[1]!, pair[2]!) : Promise.resolve();
+    session = { sentence, keys, message, locator, received: (message.files ?? []).map(() => null), burned: false, killing };
     keep = true;
     showRead();
     // Files are downloaded and decrypted first; only then is the server copy destroyed (BRIEF 3).
@@ -438,6 +550,7 @@ function showRead(): void {
 async function burnNow(): Promise<void> {
   if (!session || session.burned) return;
   session.burned = true;
+  await session.killing;
   await api.burnSlot(session.locator, b64uEncode(session.keys.burn));
 }
 
@@ -720,6 +833,9 @@ function go(target: string): void {
       fillTtl($<HTMLSelectElement>("ttl"), draft.ttl);
       updateCount("msg", "msg-count");
       return show("write");
+    case "decoy":
+      void enterDecoy();
+      return;
     case "reply":
       void enterReply();
       return;
@@ -827,21 +943,31 @@ async function init(): Promise<void> {
     $("reply-own").setAttribute("aria-expanded", String(!group.hidden));
   });
   $("sent-toggle").addEventListener("click", () => {
-    const box = $("sent-sentence");
+    const box = $("sent-sentences");
     const open = box.hidden;
     box.hidden = !open;
-    box.textContent = open ? lastSentSentence : "";
+    $("sent-sentence").textContent = open ? lastSentSentence : "";
+    $("sent-decoy-sentence").textContent = open ? lastDecoySentence : "";
+    $("sent-decoy-box").hidden = !lastDecoySentence;
+    $("sent-real-label").hidden = !lastDecoySentence;
     $("sent-toggle").textContent = i18n.t(open ? "sent.hide_sentence" : "sent.show_sentence");
     $("sent-toggle").setAttribute("aria-expanded", String(open));
   });
-  const recheck = (which: "post" | "reply") =>
+  const recheck = (which: Which) =>
     debounce(async () => {
-      const field = $<HTMLTextAreaElement>(which === "post" ? "sentence" : "reply-next");
-      renderMeter(which === "post" ? "" : "reply-", null, true);
-      renderMeter(which === "post" ? "" : "reply-", await assess(field, which));
+      const field = $<HTMLTextAreaElement>(FIELD[which]);
+      renderMeter(METER[which], null, true);
+      renderMeter(METER[which], await assess(field, which));
     }, 300);
   $("sentence").addEventListener("input", recheck("post"));
   $("reply-next").addEventListener("input", recheck("reply"));
+  $("decoy-sentence").addEventListener("input", recheck("decoy"));
+  $("decoy-suggest").addEventListener("click", () => void suggest("decoy"));
+  $("decoy-save").addEventListener("click", () => void onDecoySave());
+  $("decoy-remove").addEventListener("click", () => {
+    clearDecoy();
+    $("decoy-link").focus();
+  });
 
   show(wasmAvailable() ? "home" : "nowasm");
 }

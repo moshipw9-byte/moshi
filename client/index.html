@@ -181,9 +181,43 @@
           <p data-i18n="safety.sentence_rule_1"></p>
           <p data-i18n="safety.sentence_rule_2"></p>
         </div>
+        <div class="panel" id="decoy-status" hidden>
+          <p class="with-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shield-alert"/></svg><span data-i18n="decoy.added"></span></p>
+          <div class="file-actions">
+            <button type="button" class="btn secondary" data-go="decoy"><span data-label data-i18n="decoy.change"></span></button>
+            <button type="button" class="btn secondary" id="decoy-remove"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"/></svg><span data-label data-i18n="decoy.remove"></span></button>
+          </div>
+        </div>
+        <button type="button" class="link strong" id="decoy-link" data-go="decoy"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shield-alert"/></svg><span data-label data-i18n="sentence.decoy_link"></span></button>
         <p class="error" id="sentence-error" role="alert"></p>
         <div class="actions push-down">
           <button type="button" class="btn primary" id="send"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg><span data-label data-i18n="sentence.send"></span></button>
+        </div>
+      </section>
+
+      <!-- Decoy sentence -->
+      <section data-screen="decoy" data-back-to="sentence" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="decoy.title"></h1></div>
+        <p data-i18n="safety.decoy_lead"></p>
+        <div class="field-group">
+          <label for="decoy-sentence" data-i18n="decoy.sentence_label"></label>
+          <textarea id="decoy-sentence" class="field textarea mono notranslate" translate="no" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="decoy-meter-text"></textarea>
+          <div class="meter" id="decoy-meter" aria-hidden="true"><span></span><span></span><span></span><span></span><b id="decoy-meter-word"></b></div>
+          <p class="small muted" id="decoy-meter-text" aria-live="polite"></p>
+        </div>
+        <button type="button" class="btn secondary" id="decoy-suggest"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-refresh-cw"/></svg><span data-label data-i18n="sentence.suggest"></span></button>
+        <div class="field-group">
+          <label for="decoy-note" data-i18n="decoy.note_label"></label>
+          <textarea id="decoy-note" class="field textarea notranslate" translate="no" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="decoy-note-hint"></textarea>
+          <p class="small muted" id="decoy-note-hint" data-i18n="decoy.note_hint"></p>
+        </div>
+        <div class="panel warn">
+          <h2 class="with-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-triangle-alert"/></svg><span data-i18n="safety.decoy_agree_title"></span></h2>
+          <p data-i18n="safety.decoy_agree_body"></p>
+        </div>
+        <p class="error" id="decoy-error" role="alert"></p>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" id="decoy-save"><span data-label data-i18n="decoy.save"></span></button>
         </div>
       </section>
 
@@ -204,12 +238,22 @@
               <span class="step-num" aria-hidden="true">1</span>
               <div class="step-body">
                 <p data-i18n="sent.todo_1"></p>
-                <button type="button" class="link" id="sent-toggle" aria-expanded="false" aria-controls="sent-sentence"></button>
-                <p class="mono sentence-box notranslate" translate="no" id="sent-sentence" hidden></p>
+                <button type="button" class="link" id="sent-toggle" aria-expanded="false" aria-controls="sent-sentences"></button>
+                <div id="sent-sentences" hidden>
+                  <p class="small muted" id="sent-real-label" data-i18n="sent.real_label" hidden></p>
+                  <p class="mono sentence-box notranslate" translate="no" id="sent-sentence"></p>
+                  <div id="sent-decoy-box" hidden>
+                    <p class="small muted" data-i18n="sent.decoy_label"></p>
+                    <p class="mono sentence-box notranslate" translate="no" id="sent-decoy-sentence"></p>
+                  </div>
+                </div>
               </div>
             </li>
             <li><span class="step-num" aria-hidden="true">2</span><p id="sent-tell-body"></p></li>
-            <li><span class="step-num" aria-hidden="true">3</span><p class="warn-text" data-i18n="safety.sent_todo_3"></p></li>
+            <li id="sent-decoy-step" hidden><span class="step-num" aria-hidden="true">3</span>
+              <p data-i18n="safety.sent_todo_decoy"></p>
+            </li>
+            <li><span class="step-num" aria-hidden="true" id="sent-last-num">3</span><p class="warn-text" data-i18n="safety.sent_todo_3"></p></li>
           </ol>
         </div>
         <div class="panel" id="sent-steps" hidden>
