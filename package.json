@@ -1,0 +1,33 @@
+{
+  "name": "moshi",
+  "private": true,
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && npm run test:unit && npm run test:vectors-independent",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
+    "test:api": "vitest run --config vitest.api.config.ts",
+    "vectors": "node --experimental-strip-types crypto/make-vectors.ts",
+    "test:vectors-independent": "python3 -I tests/unit/verify_vectors.py crypto/vectors.json",
+    "test:browser-crypto": "node tests/browser/run.mjs chromium firefox webkit"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "hash-wasm": "4.13.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "@cloudflare/workers-types": "5.20261129.1",
+    "@noble/hashes": "2.0.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.19.1",
+    "@vitest/runner": "4.1.12",
+    "@vitest/snapshot": "4.1.12",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.169.1"
+  }
+}

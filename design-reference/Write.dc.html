@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Write the message</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600&family=Figtree:wght@400;500;700&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1F5F6B}a:hover{color:#143F47}
+</style>
+</helmet>
+<div style="width: 390px; height: 900px; box-sizing: border-box; position: relative; padding: 18px 20px 26px 46px; background: #E6EEF0; color: #1D2F3A; font-family: 'Figtree', sans-serif; display: flex; flex-direction: column; gap: 18px">
+<div aria-hidden="true" style="position: absolute; left: 14px; top: 0; bottom: 0; width: 16px; background-image: radial-gradient(circle at 8px 8px, #CFDEE2 0 5px, transparent 6px), radial-gradient(circle at 4px 22px, #DBE6E9 0 3px, transparent 4px); background-size: 16px 34px; background-repeat: repeat-y"></div>
+<div style="display: flex; align-items: center; justify-content: space-between"><a href="Main.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 16px">Back</a><button type="button" style="height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: #1D2F3A; color: #FFFFFF; font-family: inherit; font-size: 15px; font-weight: 700">Leave now</button></div>
+<div style="position: relative"><div aria-hidden="true" style="position: absolute; left: -36px; top: 6px; padding: 2px 0; background: #E6EEF0"><svg aria-hidden="true" width="26" height="24" viewBox="0 0 26 24"><circle cx="8" cy="17" r="5" fill="#1F5F6B"></circle><circle cx="14" cy="14" r="6" fill="#1F5F6B"></circle><circle cx="19" cy="18" r="4" fill="#1F5F6B"></circle><circle cx="15" cy="5" r="3" fill="#7FA3AC"></circle><circle cx="20" cy="3" r="2" fill="#A9C3CA"></circle></svg></div><h1 style="margin: 0; font-size: 30px; line-height: 1.16; font-weight: 600; font-family: Fraunces, serif">Write the message</h1></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="msg" style="font-size: 15px; font-weight: 700">Your message</label><textarea id="msg" style="height: 150px; box-sizing: border-box; padding: 14px; border: 1.5px solid #6F8C94; border-radius: 14px; background: #FFFFFF; color: #1D2F3A; font-family: 'Figtree', sans-serif; font-size: 17px; line-height: 1.55; resize: none">The meeting has moved to Thursday at six. Same place as last time. Check word: lantern.</textarea></div>
+<div style="position: relative; background: #FFFFFF; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 8px;"><span style="font-size: 16px; font-weight: 700">Add a file</span><p style="margin: 0; font-size: 15px; line-height: 1.5; color: #4B6470">Photos and documents carry hidden details such as names, places and the device that made them. These are removed on your phone before the file is locked.</p><button type="button" style="height: 48px; padding: 0 16px; background: #FFFFFF; border: 1.5px solid #1F5F6B; border-radius: 24px; color: #1F5F6B; font-family: inherit; font-size: 16px; font-weight: 700">Choose a file</button></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="keep" style="font-size: 15px; font-weight: 700">Destroy it after</label><select id="keep" style="height: 48px; padding: 0 12px; border: 1.5px solid #6F8C94; border-radius: 14px; background: #FFFFFF; color: #1D2F3A; font-family: inherit; font-size: 16px"><option>10 minutes</option><option>1 hour</option><option selected>1 day</option><option>1 week</option><option>30 days</option></select></div>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #4B6470">It is destroyed sooner if somebody collects it.</p>
+<a href="Sentence.dc.html" style="margin-top: auto; display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 28px; background: #1F5F6B; color: #FFFFFF; font-weight: 700; font-size: 17px; text-decoration: none; ">Next: choose the sentence</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
