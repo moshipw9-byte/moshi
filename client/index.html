@@ -57,8 +57,18 @@
         <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" class="display" data-i18n="home.title"></h1></div>
         <p class="lead" data-i18n="home.lead"></p>
         <div class="actions">
-          <button type="button" class="btn primary" data-go="write" data-i18n="home.post"></button>
-          <button type="button" class="btn secondary" data-go="collect" data-i18n="home.collect"></button>
+          <button type="button" class="btn primary" data-go="write" data-i18n="home.post" aria-describedby="home-post-hint"></button>
+          <p class="small muted hint" id="home-post-hint" data-i18n="home.post_hint"></p>
+          <button type="button" class="btn secondary" data-go="collect" data-i18n="home.collect" aria-describedby="home-collect-hint"></button>
+          <p class="small muted hint" id="home-collect-hint" data-i18n="home.collect_hint"></p>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="home.how_title"></h2>
+          <ol class="steps">
+            <li><span class="step-num" aria-hidden="true">1</span><p data-i18n="home.how_1"></p></li>
+            <li><span class="step-num" aria-hidden="true">2</span><p data-i18n="home.how_2"></p></li>
+            <li><span class="step-num" aria-hidden="true">3</span><p data-i18n="home.how_3"></p></li>
+          </ol>
         </div>
         <div class="panel">
           <strong data-i18n="app.no_account"></strong>
@@ -105,6 +115,7 @@
 
       <!-- Write -->
       <section data-screen="write" data-back-to="home" hidden>
+        <p class="eyebrow" data-i18n="steps.write"></p>
         <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="write.title"></h1></div>
         <div class="field-group">
           <label for="msg" data-i18n="write.label"></label>
@@ -135,6 +146,7 @@
 
       <!-- Sentence -->
       <section data-screen="sentence" data-back-to="write" hidden>
+        <p class="eyebrow" data-i18n="steps.sentence"></p>
         <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="sentence.title"></h1></div>
         <p data-i18n="sentence.lead"></p>
         <div class="field-group">
@@ -167,10 +179,19 @@
           <p class="small muted" data-i18n="sent.expires_note"></p>
         </div>
         <div class="panel" id="sent-tell">
-          <h2 data-i18n="sent.tell_title"></h2>
-          <p id="sent-tell-body"></p>
-          <button type="button" class="link" id="sent-toggle" aria-expanded="false" aria-controls="sent-sentence"></button>
-          <p class="mono sentence-box notranslate" translate="no" id="sent-sentence" hidden></p>
+          <h2 data-i18n="sent.todo_title"></h2>
+          <ol class="steps">
+            <li>
+              <span class="step-num" aria-hidden="true">1</span>
+              <div class="step-body">
+                <p data-i18n="sent.todo_1"></p>
+                <button type="button" class="link" id="sent-toggle" aria-expanded="false" aria-controls="sent-sentence"></button>
+                <p class="mono sentence-box notranslate" translate="no" id="sent-sentence" hidden></p>
+              </div>
+            </li>
+            <li><span class="step-num" aria-hidden="true">2</span><p id="sent-tell-body"></p></li>
+            <li><span class="step-num" aria-hidden="true">3</span><p class="warn-text" data-i18n="safety.sent_todo_3"></p></li>
+          </ol>
         </div>
         <div class="panel" id="sent-steps" hidden>
           <h2 data-i18n="sent.next_title"></h2>
@@ -186,7 +207,7 @@
             </li>
           </ol>
         </div>
-        <div class="panel warn" id="sent-own">
+        <div class="panel warn" id="sent-own" hidden>
           <h2 data-i18n="safety.sent_own_title"></h2>
           <p data-i18n="safety.sent_own_body"></p>
         </div>
@@ -262,7 +283,8 @@
         <div class="panel">
           <label class="check"><input type="checkbox" id="reply-new" checked><span data-i18n="reply.new_sentence_toggle"></span></label>
           <p class="small muted" data-i18n="reply.new_sentence_hint"></p>
-          <div id="reply-new-group">
+          <button type="button" class="link" id="reply-own" aria-expanded="false" aria-controls="reply-new-group" data-i18n="reply.choose_own"></button>
+          <div id="reply-new-group" hidden>
             <label for="reply-next" class="visually-hidden" data-i18n="reply.new_sentence_label"></label>
             <textarea id="reply-next" class="field textarea mono notranslate small-field" translate="no" rows="2" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="reply-meter-text"></textarea>
             <div class="meter" id="reply-meter" aria-hidden="true"><span></span><span></span><span></span><span></span><b id="reply-meter-word"></b></div>

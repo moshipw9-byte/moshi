@@ -205,3 +205,14 @@ The Write screen tells the user, for each file, that visible content (faces in a
 - **Viewing and saving:** photos and plain text can be viewed inside the page without saving. Saving goes through a `blob:` URL that is revoked 250 ms after the download starts; some browsers fail if it is revoked in the same moment.
 
 **D-050: Size at milestone 4** (compressed): core JavaScript and CSS 21.7 KB; first load 87.5 KB; PDF cleaner 174 KB and office cleaner 7.5 KB, each loaded only when such a file is attached.
+
+## Simpler for first-time users (owner request, 2026-11-29)
+
+**D-051: Plainer guidance on the main path.** The owner asked for "much better explanations for people who do not know how to use it". These additions depart from the design reference, and every safety warning the brief requires is still on screen.
+- **Home:** a one-line hint under each button ("Leave a secret message for one person." and "Open a message someone left for you. You need the sentence they told you."), and a "How it works" panel in three numbered steps.
+- **Posting:** "Step 1 of 2" and "Step 2 of 2" above the Write and Sentence headings. The sentence screen says what the sentence is for, and that the user must be able to tell it to their contact ("Say them out loud once…").
+- **Sent up for a new message:** one "What to do now" panel in three numbered steps (tell the sentence face to face; they open the site and type it; do not open it yourself). This replaces three separate panels.
+- **Collect:** the lead now starts "Someone left you a message?"
+- **Reply:** the checkbox reads "Change the sentence after this reply (recommended)", and says why. The new sentence is chosen automatically and shown after sending; the editor and strength bar are folded away behind "Choose the new sentence myself".
+
+The end-to-end tests check the new home guidance and the folded-away editor.

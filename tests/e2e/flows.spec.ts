@@ -96,7 +96,7 @@ async function post(page: Page, text: string, sentence?: string): Promise<string
 async function collect(page: Page, sentence: string) {
   await page.goto("/");
   await page.getByRole("button", { name: "Collect a message" }).click();
-  await page.getByLabel("The sentence").fill(sentence);
+  await page.getByLabel("The sentence", { exact: true }).fill(sentence);
   await page.getByRole("button", { name: "Open the message" }).click();
   await expect(
     page.getByRole("heading", { name: /Your message|No message is waiting under that sentence/ }),
@@ -112,7 +112,9 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   const text = "Meet at six. Check word: lantern.";
   const sentence = await post(a, text);
   await expect(page(a).sentExpiry).toHaveText(/^\w+day \d{1,2} \w+ at \d{2}:\d{2}$/);
-  await expect(a.getByText("Do not collect it yourself")).toBeVisible();
+  await expect(a.getByRole("heading", { name: "What to do now" })).toBeVisible();
+  await expect(a.getByText("Tell your contact the sentence, face to face.")).toBeVisible();
+  await expect(a.getByText("Do not open the message yourself.")).toBeVisible();
   await assertNoStorage(a);
 
   const recipient = await newContext(browser);
@@ -133,6 +135,9 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   // Reply.
   await b.getByRole("button", { name: "Reply", exact: true }).click();
   await b.getByLabel("Your reply").fill("Six is fine. Check word: lantern.");
+  // The new sentence is chosen automatically; the editor is folded away until asked for.
+  await expect(b.getByRole("textbox", { name: "New sentence for next time" })).toBeHidden();
+  await b.getByRole("button", { name: "Choose the new sentence myself" }).click();
   const nextField = b.getByRole("textbox", { name: "New sentence for next time" });
   await expect(nextField).toHaveValue(/^(\S+ ){6}\S+$/);
   const next = await nextField.inputValue();
@@ -162,7 +167,7 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   await a.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(a.getByText("Your reply waits under the new sentence your contact set.")).toBeVisible();
   await a.getByLabel("Your reply").fill("Agreed.");
-  await a.getByLabel("Switch to a new sentence after this reply").uncheck();
+  await a.getByLabel("Change the sentence after this reply (recommended)").uncheck();
   await a.getByRole("button", { name: "Lock and send the reply" }).click();
   await expect(a.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
   await collect(b, next);
@@ -186,13 +191,25 @@ function page(p: Page) {
   return { sentExpiry: p.locator("#sent-expires") };
 }
 
+test("the home screen explains how Moshi works in three steps", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  await p.goto("/");
+  await expect(p.getByRole("heading", { name: "How it works" })).toBeVisible();
+  await expect(p.getByText("You tell your contact the sentence face to face. There is no link to send.")).toBeVisible();
+  await expect(p.getByText("Open a message someone left for you.")).toBeVisible();
+  await p.getByRole("button", { name: "Post a message" }).click();
+  await expect(p.getByText("Step 1 of 2")).toBeVisible();
+  await ctx.close();
+});
+
 test("a wrong sentence shows the same screen as an empty slot", async ({ browser }) => {
   const ctx = await newContext(browser);
   const p = await ctx.newPage();
   const sentence = await post(p, "hello there");
   await collect(p, sentence + " extra");
   await expect(p.getByRole("heading", { name: "No message is waiting under that sentence" })).toBeVisible();
-  await expect(p.getByLabel("The sentence")).toHaveValue("");
+  await expect(p.getByLabel("The sentence", { exact: true })).toHaveValue("");
   await ctx.close();
 });
 
@@ -341,7 +358,7 @@ test("a rate-limited attempt shows the wait message", async ({ browser }) => {
   );
   await p.goto("/");
   await p.getByRole("button", { name: "Collect a message" }).click();
-  await p.getByLabel("The sentence").fill("nobody wrote this sentence at any time today ok");
+  await p.getByLabel("The sentence", { exact: true }).fill("nobody wrote this sentence at any time today ok");
   await p.getByRole("button", { name: "Open the message" }).click();
   await expect(p.getByRole("alert")).toContainText("Please wait a few minutes before trying again.", { timeout: 60_000 });
   await expect(p.getByRole("alert")).toContainText("share the same internet connection");

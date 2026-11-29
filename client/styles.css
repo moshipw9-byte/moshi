@@ -66,6 +66,8 @@ h2 { font-size: 16px; font-weight: 700; line-height: 1.4; }
 .muted { color: var(--text-2); }
 .big { font-size: 18px; font-weight: 700; }
 .lead { font-size: 17px; }
+.eyebrow { font-size: 14px; font-weight: 700; color: var(--text-2); letter-spacing: 0.02em; margin-block-end: -10px; }
+.hint { margin-block: -6px 4px; padding-inline: 4px; }
 
 /* ---------------------------------------------------------------- page */
 

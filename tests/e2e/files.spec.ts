@@ -85,7 +85,7 @@ test("files are cleaned, sent, received intact, and deleted after collection", a
   const b = await readerCtx.newPage();
   await b.goto("/");
   await b.getByRole("button", { name: "Collect a message" }).click();
-  await b.getByLabel("The sentence").fill(sentence);
+  await b.getByLabel("The sentence", { exact: true }).fill(sentence);
   await b.getByRole("button", { name: "Open the message" }).click();
   await expect(b.getByRole("heading", { name: "Your message" })).toBeVisible({ timeout: 90_000 });
   const items = b.locator("#read-file-list > li");

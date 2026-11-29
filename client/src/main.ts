@@ -333,6 +333,8 @@ function showSent(opts: { expires: number; reply: boolean; nextSentence: string 
   $("sent-lead").textContent = i18n.t(opts.reply ? "sent.reply_lead" : "sent.lead");
   $("sent-expires").textContent = formatExpiry(opts.expires);
   $("sent-tell").hidden = opts.reply;
+  // For a reply, the own-collection warning sits on its own; for a first message it is step 3.
+  $("sent-own").hidden = !opts.reply;
   $("sent-steps").hidden = !opts.reply;
   $("sent-tell-body").textContent = i18n.t("sent.tell_body", { domain: siteName() });
   const toggle = $<HTMLButtonElement>("sent-toggle");
@@ -788,7 +790,14 @@ async function init(): Promise<void> {
   });
   $("reply-send").addEventListener("click", () => void onReplySend());
   $("reply-new").addEventListener("change", (e) => {
-    $("reply-new-group").hidden = !(e.target as HTMLInputElement).checked;
+    const on = (e.target as HTMLInputElement).checked;
+    $("reply-own").hidden = !on;
+    if (!on) $("reply-new-group").hidden = true;
+  });
+  $("reply-own").addEventListener("click", () => {
+    const group = $("reply-new-group");
+    group.hidden = !group.hidden;
+    $("reply-own").setAttribute("aria-expanded", String(!group.hidden));
   });
   $("sent-toggle").addEventListener("click", () => {
     const box = $("sent-sentence");
