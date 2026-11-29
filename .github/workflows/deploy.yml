@@ -1,0 +1,56 @@
+name: deploy
+# Builds a release from a tagged commit in public, publishes SHA-256 hashes of every
+# served file in the job log and as a release asset, then deploys to Cloudflare.
+# Runs only for tags like v0.3.0, or by hand from the Actions tab.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to attach the hash list to the GitHub release
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Create an environment named "production" in the repository settings to require
+    # a manual approval before each deploy (recommended).
+    environment: production
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pynacl==1.6.2 cryptography==50.0.1
+      - run: npm ci
+      - run: npm test
+      - name: Build
+        run: npm run build
+      - name: Hash every served file
+        run: |
+          cd dist/client
+          find . -type f -print0 | sort -z | xargs -0 sha256sum | sed 's#  \./#  /#' > ../SHA256SUMS
+          cd ..
+          echo "Files served by this release:"
+          cat SHA256SUMS
+          echo "SHA-256 of the hash list itself: $(sha256sum SHA256SUMS | cut -d' ' -f1)"
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+      - name: Attach hashes to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Built and deployed by the deploy workflow. Check the served files against SHA256SUMS."
+          gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS --clobber
