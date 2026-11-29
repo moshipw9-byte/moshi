@@ -1,0 +1,139 @@
+// Sentence generation and strength checks (BRIEF 7.6).
+// The word list and the strength estimator are loaded only when a sentence screen opens.
+import { normaliseSentence } from "../../crypto/index.ts";
+
+export const GENERATED_WORDS = 7;
+export const MIN_TYPED_WORDS = 6;
+/** 2^60 guesses, as log10. */
+export const MIN_LOG10_GUESSES = 60 * Math.log10(2);
+/** Below 2^45 the meter shows Weak; between 2^45 and 2^60, Fair (and still refused). */
+const FAIR_LOG10_GUESSES = 45 * Math.log10(2);
+
+let words: string[] | undefined;
+
+async function wordlist(): Promise<string[]> {
+  if (!words) {
+    const mod = await import("./wordlist-en.ts");
+    words = mod.default;
+    if (words.length !== 7776) throw new Error("word list must have 7,776 words");
+  }
+  return words;
+}
+
+/** Uniform random integer in [0, n) with rejection sampling: no modulo bias. */
+export function randomBelow(n: number): number {
+  const limit = Math.floor(0x100000000 / n) * n;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    if (buf[0]! < limit) return buf[0]! % n;
+  }
+}
+
+/** Seven words from the EFF large list, about 90 bits. */
+export async function generateSentence(): Promise<string> {
+  const list = await wordlist();
+  const out: string[] = [];
+  for (let i = 0; i < GENERATED_WORDS; i++) out.push(list[randomBelow(list.length)]!);
+  return out.join(" ");
+}
+
+/** Words as the checks see them: normalised, punctuation removed. */
+export function tokens(sentence: string): string[] {
+  return normaliseSentence(sentence)
+    .split(" ")
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ""))
+    .filter(Boolean);
+}
+
+// ------------------------------------------------------------- block list
+
+let blocked: string[][] | undefined;
+
+async function blocklist(): Promise<string[][]> {
+  if (!blocked) {
+    const mod = await import("./blocklist-en.ts");
+    blocked = mod.default
+      .split("\n")
+      .filter((l) => l && !l.startsWith("#"))
+      .map((l) => tokens(l))
+      .filter((t) => t.length >= 3);
+  }
+  return blocked;
+}
+
+/** Longest run of consecutive words shared by a and b. */
+function longestSharedRun(a: string[], b: string[]): number {
+  let best = 0;
+  let prev = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = new Array<number>(b.length + 1).fill(0);
+    for (let j = 1; j <= b.length; j++) {
+      if (a[i - 1] === b[j - 1]) {
+        cur[j] = prev[j - 1]! + 1;
+        if (cur[j]! > best) best = cur[j]!;
+      }
+    }
+    prev = cur;
+  }
+  return best;
+}
+
+/**
+ * A sentence is a known phrase if it shares a run of consecutive words with a listed phrase
+ * that is at least 4 words long, or covers the whole listed phrase.
+ */
+export async function isKnownPhrase(sentence: string): Promise<boolean> {
+  const s = tokens(sentence);
+  for (const phrase of await blocklist()) {
+    const run = longestSharedRun(s, phrase);
+    if (run >= Math.min(4, phrase.length)) return true;
+  }
+  return false;
+}
+
+// --------------------------------------------------------------- strength
+
+export type Level = 0 | 1 | 2 | 3 | 4;
+export type Verdict =
+  | { ok: true; level: 4; reason: "generated" | "strong"; count: number }
+  | { ok: false; level: Level; reason: "too_few_words" | "known_phrase" | "too_guessable" | "empty" | "unavailable"; count: number };
+
+let estimator: ((s: string) => number) | undefined;
+
+async function log10Guesses(sentence: string): Promise<number> {
+  if (!estimator) {
+    const mod = await import("./zxcvbn-en.ts");
+    estimator = mod.log10Guesses;
+  }
+  return estimator(sentence);
+}
+
+/**
+ * Check a sentence. A generated sentence is accepted as it is.
+ * A typed sentence needs 6 or more words, must not be a known phrase, and in English
+ * must reach 2^60 estimated guesses.
+ */
+export async function check(sentence: string, opts: { generated: boolean; english: boolean }): Promise<Verdict> {
+  try {
+    return await checkInner(sentence, opts);
+  } catch {
+    // Fail closed: if the checks cannot run (for example a lost connection while loading
+    // the word lists), the sentence is not accepted.
+    return { ok: false, level: 0, reason: "unavailable", count: tokens(sentence).length };
+  }
+}
+
+async function checkInner(sentence: string, opts: { generated: boolean; english: boolean }): Promise<Verdict> {
+  const count = tokens(sentence).length;
+  if (count === 0) return { ok: false, level: 0, reason: "empty", count };
+  if (opts.generated) return { ok: true, level: 4, reason: "generated", count };
+  if (count < MIN_TYPED_WORDS) return { ok: false, level: 1, reason: "too_few_words", count };
+  if (await isKnownPhrase(sentence)) return { ok: false, level: 1, reason: "known_phrase", count };
+  if (opts.english) {
+    const g = await log10Guesses(normaliseSentence(sentence));
+    if (g < FAIR_LOG10_GUESSES) return { ok: false, level: 2, reason: "too_guessable", count };
+    if (g < MIN_LOG10_GUESSES) return { ok: false, level: 3, reason: "too_guessable", count };
+  }
+  return { ok: true, level: 4, reason: "strong", count };
+}

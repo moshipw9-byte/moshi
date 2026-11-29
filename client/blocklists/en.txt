@@ -1,0 +1,153 @@
+# Moshi block list: well-known phrases that must not be used as a sentence.
+# One phrase per line, lower case, no punctuation. Lines starting with # are ignored.
+# STARTER LIST. Reviewers for each live language must extend it (BRIEF 7.6):
+# proverbs, quotations, song lines, religious verses, slogans and famous speeches.
+# Only public-domain or very short widely-quoted lines are included here.
+correct horse battery staple
+the quick brown fox jumps over the lazy dog
+to be or not to be that is the question
+all the world's a stage and all the men and women merely players
+now is the winter of our discontent
+a rose by any other name would smell as sweet
+the course of true love never did run smooth
+friends romans countrymen lend me your ears
+the lady doth protest too much methinks
+something is rotten in the state of denmark
+four score and seven years ago our fathers brought forth on this continent
+i have a dream that one day this nation will rise up
+ask not what your country can do for you ask what you can do for your country
+the only thing we have to fear is fear itself
+we shall fight on the beaches
+never in the field of human conflict was so much owed by so many to so few
+that's one small step for man one giant leap for mankind
+give me liberty or give me death
+we hold these truths to be self evident that all men are created equal
+in the beginning god created the heaven and the earth
+the lord is my shepherd i shall not want
+he maketh me to lie down in green pastures
+yea though i walk through the valley of the shadow of death
+for god so loved the world that he gave his only begotten son
+our father which art in heaven hallowed be thy name
+our father who art in heaven hallowed be thy name
+thy kingdom come thy will be done on earth as it is in heaven
+give us this day our daily bread
+love is patient love is kind
+let there be light and there was light
+blessed are the meek for they shall inherit the earth
+an eye for an eye and a tooth for a tooth
+do unto others as you would have them do unto you
+in the name of god the most gracious the most merciful
+in the name of allah the most gracious the most merciful
+there is no god but god
+the early bird catches the worm
+a stitch in time saves nine
+actions speak louder than words
+all that glitters is not gold
+better late than never
+birds of a feather flock together
+don't count your chickens before they hatch
+don't put all your eggs in one basket
+every cloud has a silver lining
+honesty is the best policy
+if it ain't broke don't fix it
+the pen is mightier than the sword
+when in rome do as the romans do
+where there's a will there's a way
+you can't judge a book by its cover
+an apple a day keeps the doctor away
+rome wasn't built in a day
+too many cooks spoil the broth
+two wrongs don't make a right
+the grass is always greener on the other side
+it takes a village to raise a child
+if you want to go fast go alone if you want to go far go together
+until the lion learns to write every story will glorify the hunter
+when the music changes so does the dance
+however long the night the dawn will break
+a journey of a thousand miles begins with a single step
+the best time to plant a tree was twenty years ago the second best time is now
+knowledge is power
+the truth will set you free
+i think therefore i am
+the unexamined life is not worth living
+be the change you wish to see in the world
+an eye for an eye makes the whole world blind
+it always seems impossible until it's done
+education is the most powerful weapon which you can use to change the world
+injustice anywhere is a threat to justice everywhere
+darkness cannot drive out darkness only light can do that
+it was the best of times it was the worst of times
+call me ishmael
+it is a truth universally acknowledged that a single man in possession of a good fortune must be in want of a wife
+happy families are all alike every unhappy family is unhappy in its own way
+all happy families are alike each unhappy family is unhappy in its own way
+once upon a time there lived
+and they all lived happily ever after
+twinkle twinkle little star how i wonder what you are
+mary had a little lamb its fleece was white as snow
+humpty dumpty sat on a wall humpty dumpty had a great fall
+jack and jill went up the hill to fetch a pail of water
+hey diddle diddle the cat and the fiddle
+baa baa black sheep have you any wool
+row row row your boat gently down the stream
+london bridge is falling down
+old macdonald had a farm
+happy birthday to you happy birthday to you
+amazing grace how sweet the sound that saved a wretch like me
+i once was lost but now am found was blind but now i see
+silent night holy night all is calm all is bright
+god save our gracious king long live our noble king
+god save our gracious queen long live our noble queen
+o say can you see by the dawn's early light
+oh say can you see by the dawn's early light
+we shall overcome some day
+auld lang syne should auld acquaintance be forgot
+swing low sweet chariot coming for to carry me home
+nkosi sikelel iafrika
+lift every voice and sing
+workers of the world unite
+liberty equality fraternity
+the people united will never be defeated
+power to the people
+no justice no peace
+love wins
+love is love
+the personal is political
+black lives matter
+the medium is the message
+keep calm and carry on
+just do it
+think different
+i'm lovin it
+because you're worth it
+may the force be with you
+houston we have a problem
+here's looking at you kid
+there's no place like home
+to infinity and beyond
+winter is coming
+elementary my dear watson
+i'll be back
+you can't handle the truth
+life is like a box of chocolates
+the cake is a lie
+all your base are belong to us
+hello world
+lorem ipsum dolor sit amet consectetur adipiscing elit
+the answer to life the universe and everything
+what doesn't kill you makes you stronger
+live laugh love
+carpe diem seize the day
+veni vidi vici i came i saw i conquered
+et tu brute
+to err is human to forgive divine
+no man is an island entire of itself
+do not go gentle into that good night
+two roads diverged in a yellow wood
+i wandered lonely as a cloud
+shall i compare thee to a summer's day
+hope is the thing with feathers
+because i could not stop for death
+tyger tyger burning bright in the forests of the night
+water water everywhere nor any drop to drink
+the woods are lovely dark and deep but i have promises to keep

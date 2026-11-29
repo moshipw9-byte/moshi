@@ -1,5 +1,287 @@
 <!doctype html>
-<html lang="en" translate="no">
-<head><meta charset="utf-8"><meta name="google" content="notranslate"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Notes</title></head>
-<body></body>
+<html lang="en" dir="ltr" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no, email=no, address=no">
+<title>Notes</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='3' fill='%234B6470'/%3E%3C/svg%3E">
+<!--STYLES-->
+</head>
+<body>
+<svg aria-hidden="true" focusable="false" width="0" height="0" class="defs">
+  <defs>
+    <symbol id="tuft" viewBox="0 0 26 24">
+      <circle cx="8" cy="17" r="5" fill="#1F5F6B"/><circle cx="14" cy="14" r="6" fill="#1F5F6B"/><circle cx="19" cy="18" r="4" fill="#1F5F6B"/><circle cx="15" cy="5" r="3" fill="#7FA3AC"/><circle cx="20" cy="3" r="2" fill="#A9C3CA"/>
+    </symbol>
+    <symbol id="smoke" viewBox="0 0 120 160">
+      <g fill="#A9C3CA"><circle cx="44" cy="134" r="16"/><circle cx="62" cy="124" r="21"/><circle cx="82" cy="135" r="15"/><circle cx="62" cy="142" r="15"/></g>
+      <g fill="#C4D6DB"><circle cx="64" cy="86" r="11"/><circle cx="77" cy="79" r="14"/><circle cx="90" cy="88" r="9"/></g>
+      <g fill="#D6E3E6"><circle cx="48" cy="42" r="7"/><circle cx="57" cy="35" r="9"/><circle cx="66" cy="43" r="6"/><circle cx="82" cy="16" r="4"/></g>
+    </symbol>
+    <pattern id="trail-pattern" width="16" height="34" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="5.5" fill="#CFDEE2"/><circle cx="4" cy="22" r="3.5" fill="#DBE6E9"/>
+    </pattern>
+  </defs>
+</svg>
+
+<div class="page">
+  <header class="topbar">
+    <span class="brand"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><span data-i18n="app.brand"></span></span>
+    <button type="button" class="back-top" data-back hidden></button>
+    <button type="button" class="leave" id="leave" data-i18n="safety.leave_now"></button>
+  </header>
+
+  <div class="layout">
+    <aside class="aside">
+      <svg aria-hidden="true" focusable="false" class="aside-smoke"><use href="#smoke"/></svg>
+      <p class="aside-tagline" data-i18n="app.tagline"></p>
+      <p class="aside-note" data-i18n="app.no_account"></p>
+    </aside>
+
+    <main class="content" id="content">
+      <svg aria-hidden="true" focusable="false" class="trail"><rect width="100%" height="100%" fill="url(#trail-pattern)"/></svg>
+      <button type="button" class="link back-inline" data-back hidden></button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+
+      <!-- Home -->
+      <section data-screen="home" hidden>
+        <svg aria-hidden="true" focusable="false" class="home-smoke"><use href="#smoke"/></svg>
+        <div class="lang-row" id="lang-row" hidden>
+          <label for="lang" data-i18n="app.language"></label>
+          <select id="lang" class="field select" autocomplete="off"></select>
+        </div>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" class="display" data-i18n="home.title"></h1></div>
+        <p class="lead" data-i18n="home.lead"></p>
+        <div class="actions">
+          <button type="button" class="btn primary" data-go="write" data-i18n="home.post"></button>
+          <button type="button" class="btn secondary" data-go="collect" data-i18n="home.collect"></button>
+        </div>
+        <div class="panel">
+          <strong data-i18n="app.no_account"></strong>
+          <button type="button" class="link strong" data-go="safety" data-i18n="home.safety_link"></button>
+        </div>
+        <p class="small muted push-down" data-i18n="app.public_good"></p>
+      </section>
+
+      <!-- Safety -->
+      <section data-screen="safety" data-back-to="home" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="safety.title"></h1></div>
+        <p data-i18n="safety.lead"></p>
+        <div class="panel">
+          <h2 data-i18n="safety.protects_title"></h2>
+          <p data-i18n="safety.protects_1"></p>
+          <p data-i18n="safety.protects_2"></p>
+          <p data-i18n="safety.protects_3"></p>
+        </div>
+        <div class="panel warn">
+          <h2 data-i18n="safety.limits_title"></h2>
+          <p><span data-i18n="safety.limits_1"></span> <span class="onion mono" id="onion"></span></p>
+          <p data-i18n="safety.limits_2"></p>
+          <p data-i18n="safety.limits_3"></p>
+          <p data-i18n="safety.limits_4"></p>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="safety.habits_title"></h2>
+          <p data-i18n="safety.habit_1"></p>
+          <p data-i18n="safety.habit_2"></p>
+          <p data-i18n="safety.habit_3"></p>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="safety.translate_title"></h2>
+          <p id="translate-body"></p>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="safety.leave_title"></h2>
+          <p data-i18n="safety.leave_body"></p>
+        </div>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" data-go="home" data-i18n="safety.continue"></button>
+        </div>
+      </section>
+
+      <!-- Write -->
+      <section data-screen="write" data-back-to="home" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="write.title"></h1></div>
+        <div class="field-group">
+          <label for="msg" data-i18n="write.label"></label>
+          <textarea id="msg" class="field textarea notranslate" translate="no" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="msg-count"></textarea>
+          <p class="small muted" id="msg-count" aria-live="polite"></p>
+        </div>
+        <div class="field-group">
+          <label for="ttl" data-i18n="write.ttl_label"></label>
+          <select id="ttl" class="field select" autocomplete="off" aria-describedby="ttl-hint"></select>
+          <p class="small muted" id="ttl-hint" data-i18n="write.ttl_hint"></p>
+        </div>
+        <p class="error" id="write-error" role="alert"></p>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" id="write-next" data-i18n="write.next"></button>
+        </div>
+      </section>
+
+      <!-- Sentence -->
+      <section data-screen="sentence" data-back-to="write" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="sentence.title"></h1></div>
+        <p data-i18n="sentence.lead"></p>
+        <div class="field-group">
+          <label for="sentence" data-i18n="sentence.label"></label>
+          <textarea id="sentence" class="field textarea mono notranslate" translate="no" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="meter-text"></textarea>
+          <div class="meter" id="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><b id="meter-word"></b></div>
+          <p class="small muted" id="meter-text" aria-live="polite"></p>
+          <p class="small muted" id="sentence-english" data-i18n="sentence.generated_english" hidden></p>
+        </div>
+        <button type="button" class="btn secondary" id="suggest" data-i18n="sentence.suggest"></button>
+        <div class="panel">
+          <h2 data-i18n="sentence.rules_title"></h2>
+          <p data-i18n="safety.sentence_rule_1"></p>
+          <p data-i18n="safety.sentence_rule_2"></p>
+        </div>
+        <p class="error" id="sentence-error" role="alert"></p>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" id="send" data-i18n="sentence.send"></button>
+        </div>
+      </section>
+
+      <!-- Sent up -->
+      <section data-screen="sent" hidden>
+        <svg aria-hidden="true" focusable="false" class="sent-smoke"><use href="#smoke"/></svg>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="sent.title"></h1></div>
+        <p id="sent-lead"></p>
+        <div class="panel">
+          <p class="small muted" data-i18n="sent.expires_label"></p>
+          <p class="big" id="sent-expires"></p>
+          <p class="small muted" data-i18n="sent.expires_note"></p>
+        </div>
+        <div class="panel" id="sent-tell">
+          <h2 data-i18n="sent.tell_title"></h2>
+          <p id="sent-tell-body"></p>
+          <button type="button" class="link" id="sent-toggle" aria-expanded="false" aria-controls="sent-sentence"></button>
+          <p class="mono sentence-box notranslate" translate="no" id="sent-sentence" hidden></p>
+        </div>
+        <div class="panel" id="sent-same" hidden>
+          <p data-i18n="sent.reply_same_sentence"></p>
+        </div>
+        <div class="panel warn" id="sent-next" hidden>
+          <h2 data-i18n="safety.sent_next_title"></h2>
+          <p data-i18n="safety.sent_next_body"></p>
+          <p class="mono sentence-box notranslate" translate="no" id="sent-next-sentence"></p>
+        </div>
+        <div class="panel warn" id="sent-own">
+          <h2 data-i18n="safety.sent_own_title"></h2>
+          <p data-i18n="safety.sent_own_body"></p>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="sent.close_title"></h2>
+          <p data-i18n="sent.close_body"></p>
+        </div>
+        <div class="actions push-down">
+          <button type="button" class="btn secondary" data-go="write" data-i18n="sent.another"></button>
+          <button type="button" class="btn primary" data-go="home" data-i18n="sent.done"></button>
+        </div>
+      </section>
+
+      <!-- Collect -->
+      <section data-screen="collect" data-back-to="home" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="collect.title"></h1></div>
+        <p data-i18n="collect.lead"></p>
+        <div class="field-group">
+          <label for="collect-sentence" data-i18n="collect.label"></label>
+          <textarea id="collect-sentence" class="field textarea mono notranslate" translate="no" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+        </div>
+        <div class="panel">
+          <h2 data-i18n="collect.once_title"></h2>
+          <p data-i18n="safety.collect_once_body"></p>
+        </div>
+        <p class="error" id="collect-error" role="alert"></p>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" id="open" data-i18n="collect.open"></button>
+          <p class="small muted" data-i18n="collect.delay_note"></p>
+        </div>
+      </section>
+
+      <!-- Read once -->
+      <section data-screen="read" hidden>
+        <p class="banner warn" data-i18n="safety.read_banner"></p>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="read.title"></h1></div>
+        <div class="panel message notranslate" translate="no" id="read-text" data-sensitive></div>
+        <div class="panel warn" id="read-next" hidden>
+          <h2 data-i18n="read.next_title"></h2>
+          <p data-i18n="safety.read_next_body"></p>
+          <p class="mono sentence-box notranslate" translate="no" id="read-next-sentence" data-sensitive></p>
+        </div>
+        <div class="panel">
+          <p class="small muted" data-i18n="safety.read_copy_warning"></p>
+          <button type="button" class="btn secondary" id="copy" data-i18n="read.copy"></button>
+          <p class="small muted" id="copy-status" role="status"></p>
+        </div>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" data-go="reply" data-i18n="read.reply"></button>
+          <button type="button" class="btn secondary" id="forget" data-i18n="read.close"></button>
+        </div>
+      </section>
+
+      <!-- Reply -->
+      <section data-screen="reply" data-back-to="read" data-back-label="reply.back" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="reply.title"></h1></div>
+        <p id="reply-lead"></p>
+        <div class="field-group">
+          <label for="reply-text" data-i18n="reply.label"></label>
+          <textarea id="reply-text" class="field textarea notranslate" translate="no" rows="5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="reply-count"></textarea>
+          <p class="small muted" id="reply-count" aria-live="polite"></p>
+        </div>
+        <div class="field-group">
+          <label for="reply-ttl" data-i18n="write.ttl_label"></label>
+          <select id="reply-ttl" class="field select" autocomplete="off"></select>
+        </div>
+        <div class="panel">
+          <label class="check"><input type="checkbox" id="reply-new" checked><span data-i18n="reply.new_sentence_toggle"></span></label>
+          <p class="small muted" data-i18n="reply.new_sentence_hint"></p>
+          <div id="reply-new-group">
+            <label for="reply-next" class="visually-hidden" data-i18n="reply.new_sentence_label"></label>
+            <textarea id="reply-next" class="field textarea mono notranslate small-field" translate="no" rows="2" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="reply-meter-text"></textarea>
+            <div class="meter" id="reply-meter" aria-hidden="true"><span></span><span></span><span></span><span></span><b id="reply-meter-word"></b></div>
+            <p class="small muted" id="reply-meter-text" aria-live="polite"></p>
+            <button type="button" class="btn secondary" id="reply-suggest" data-i18n="sentence.suggest"></button>
+          </div>
+        </div>
+        <p class="error" id="reply-error" role="alert"></p>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" id="reply-send" data-i18n="reply.send"></button>
+        </div>
+      </section>
+
+      <!-- Nothing waiting -->
+      <section data-screen="nothing" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="nothing.title"></h1></div>
+        <p data-i18n="nothing.lead"></p>
+        <div class="panel">
+          <h2 data-i18n="nothing.retry_title"></h2>
+          <p data-i18n="nothing.retry_1"></p>
+          <p data-i18n="nothing.retry_2"></p>
+        </div>
+        <div class="panel warn">
+          <h2 data-i18n="safety.nothing_expected_title"></h2>
+          <p data-i18n="safety.nothing_expected_body"></p>
+        </div>
+        <div class="actions push-down">
+          <button type="button" class="btn primary" data-go="collect" data-i18n="nothing.try_again"></button>
+          <button type="button" class="btn secondary" data-go="home" data-i18n="nothing.home"></button>
+        </div>
+      </section>
+
+      <!-- WebAssembly unavailable -->
+      <section data-screen="nowasm" hidden>
+        <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 tabindex="-1" data-i18n="error.wasm_title"></h1></div>
+        <p data-i18n="error.wasm_body"></p>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="cover" id="cover" hidden aria-hidden="true"><p data-i18n="safety.cover"></p></div>
+<!--SCRIPTS-->
+</body>
 </html>

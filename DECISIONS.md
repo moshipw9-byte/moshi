@@ -8,8 +8,8 @@ Each entry has an identifier, a status and the reason.
 
 | ID | Item | Status |
 |---|---|---|
-| O-001 | **Project email for the Git identity.** The repository uses `user.name "Moshi"` and the placeholder `moshi@invalid.example`. Replace it with the project email once that address exists, and rewrite the history before the first public push. | Waiting for owner |
-| O-002 | **Cloudflare account.** A Cloudflare account named "moshi" now exists. If it sits under a login that is linked to the owner's other work, use it for private staging only. Before public launch, make a separate project email its Super Administrator and remove every other member (brief, section 2 rule 8, and section 13). The repository holds no account ID, email or domain. | Staging only |
+| O-001 | **Project email for the Git identity.** Resolved on 2026-11-29: the repository uses the project address, and earlier commits were rewritten to it before any push. | Resolved |
+| O-002 | **Cloudflare account.** Resolved on 2026-11-29: a new Cloudflare account was created under the project email, separate from the owner's other accounts. Deployment uses an API token limited to that account, held as an environment network secret and never written to any file. | Resolved |
 | O-003 | **Real-device timing of Argon2id** (brief 6.2, 14). This needs a low-cost Android phone with 2 GB of memory. It cannot be measured in CI. | Not yet measured |
 | O-004 | **Size budget.** Decided by the owner on 2026-11-29: see D-022. | Decided |
 
@@ -86,3 +86,42 @@ These are not changes. They are places where following the brief exactly has a c
 **R-003 (resolved by D-020): The kind byte shows which slots are decoys.** The envelope header (`version | kind`) is not encrypted. Anyone who can unwrap the stored data can therefore see which slots are decoys, and a decoy implies that a real slot exists. That means the operator under compulsion, or a thief who also holds the wrap keys. The sentence-derived keys are still needed to read anything, and slots cannot be linked to each other. Changing this needs protocol version 2, which would move the kind inside the encryption. Recommendation: do it before launch, while no version 1 messages exist.
 
 **R-002: Someone who holds the sentence can block the slot.** Anyone who knows the sentence can post first and so stop the real sender. This follows from the design and is covered by "someone who learns the sentence" in the threat model. It is recorded here so the Safety screen can mention it if the reviewers think it worth saying.
+
+## Client for messages (milestone 3)
+
+**D-023: The English word list is the EFF large list, unchanged.** `client/wordlists/en.txt` holds its 7,776 words, one per line, in the original order. The source file was taken from the npm package `eff-diceware-passphrase@3.0.0`, because eff.org could not be reached from the build container. Its SHA-256 is `addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e`, which matches the hash published for the EFF original. Four words contain hyphens (for example `t-shirt`). They are kept, because removing them would change the 7,776-word count that the strength figure depends on. The generator picks words with rejection sampling over `crypto.getRandomValues`, so every word is equally likely.
+
+**D-024: How a typed English sentence is scored.** Run as it comes, `@zxcvbn-ts` overrates sentences badly. It scores every space as a random character, so "i love you so much my dear" came out at 79 bits. Moshi therefore takes the lower of two estimates:
+1. zxcvbn on the words joined without spaces;
+2. a word-level estimate, in which each word costs log2 of its rank in zxcvbn's English common-words list. A word not on the list costs as much as the rarest listed word, plus one bit. A repeated word costs almost nothing.
+
+The meter shows Weak below 2^45, Fair from 2^45 to just under 2^60, and Strong from 2^60. Only Strong is accepted. With this method, everyday sentences come out at about 50 bits and are refused. Unusual sentences of six or seven words reach 70 to 100 bits. The zxcvbn dictionaries loaded are English common words, first names, word sequences and the diceware list. Surnames, Wikipedia titles and leaked passwords are left out: they matter little for sentences of six or more words, and leaving them out cuts the download from about 820 KB to 260 KB compressed. The chunk downloads only when someone types a sentence of six or more words of their own. If a check cannot run, for example because the connection drops, the sentence is refused ("fail closed").
+
+**D-025: Typed sentences are scored as English only when the page is in English.** A typed sentence may be in any language (brief 7.6). Moshi cannot tell which language it is in, so the English strength estimate runs when the page language is English. In other languages, only the six-word minimum and the block list apply, until a strength check exists for that language.
+
+**D-026: The block list is a starter list.** `client/blocklists/en.txt` holds about 150 well-known English phrases: proverbs, public-domain verses, hymns, nursery rhymes, speeches and slogans. A sentence is refused if it shares 4 or more consecutive words with a listed phrase, or covers a whole listed phrase. The reviewers for each live language must extend the list before launch.
+
+**D-027: Additions to the design reference.**
+- The Sent up screen adds a "Do not collect it yourself" warning, because brief 3 requires it. It also adds a "Show the sentence again" button, so a sender who did not memorise the generated sentence can still pass it on; the sentence stays hidden until the button is pressed.
+- The Read screen adds Copy the text, with the clipboard warning that brief 10 requires.
+- When the message read carries a new sentence, the Read screen shows it in a warning panel.
+- The Safety screen adds two panels: Do not translate this page (brief 10) and Leave now.
+- The decoy link and the file panel are left out until milestones 5 and 4.
+
+**D-028: Replies follow the newest sentence.** A reply goes under the sentence the reader used, unless the message carried a `next_sentence`. In that case the reply goes under the new sentence, because brief 3 says "the next message is then posted under the new sentence". In this way the sentence changes with every exchange.
+
+**D-029: Back and history.** Back links are buttons inside the page. They never touch the browser history, which holds a single entry (brief 10). The phone's own Back button therefore leaves the site, which is a quick exit in itself. On phones, the Back link replaces the brand in the top bar, as in the design. From 600 px up, it sits above the heading.
+
+**D-030: Layout between 600 and 899 px.** Brief 12 says that below 900 px the smoke column moves above the content. From 600 to 899 px it shows as a row: a small smoke illustration with the one line of text. Below 600 px the page uses the phone design, which has no smoke column.
+
+**D-031: The language selector is hidden while only one language is live.** It appears automatically once a second reviewed language is added.
+
+**D-032: There is no `<noscript>` message.** Brief 10 forbids hard-coded text in markup. Without JavaScript the page cannot work at all, and a translated `<noscript>` text cannot be chosen without JavaScript.
+
+**D-033: Dates use British conventions in English.** "Monday 30 November at 16:45", a 24-hour clock in the device's own time zone, worked out on the device.
+
+**D-034: The Worker entry module exports only handlers.** The Workers runtime refuses to start a Worker whose entry module exports anything other than handlers and classes. Miniflare's test harness did not catch this; running `wrangler dev` did. The shared constants moved to `worker/shared.ts`, and `tests/api/static.test.ts` now checks what the entry module exports.
+
+**D-035: Local development secrets.** `npm run dev` and the end-to-end tests generate random secrets into `.dev.vars.e2e`, which git ignores. They are deliberately not in `.dev.vars`, because the Vitest Workers plugin would read them, which would make the API tests depend on local files.
+
+**D-036: Size at milestone 3** (compressed): core JavaScript and CSS 16.9 KB; first load in total 82.5 KB, including fonts and the Argon2 worker; word list chunk 24 KB; English strength checker 260 KB, loaded on demand. `dist/size-report.json` is written by every build.

@@ -1,0 +1,73 @@
+// The only network code in the client. Every request goes to the site's own origin
+// (or, in the offline client, to the production origin). No cookies, no credentials.
+declare const __API_ORIGIN__: string;
+
+export type Failure = "occupied" | "rate_limited" | "network" | "server" | "not_found";
+export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
+
+async function request(path: string, init: RequestInit = {}): Promise<Response | null> {
+  try {
+    return await fetch(__API_ORIGIN__ + path, {
+      ...init,
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      mode: "cors",
+    });
+  } catch {
+    return null;
+  }
+}
+
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+function failure(res: Response | null): Failure {
+  if (!res) return "network";
+  if (res.status === 409) return "occupied";
+  if (res.status === 429) return "rate_limited";
+  if (res.status === 404) return "not_found";
+  return "server";
+}
+
+export interface SlotPost {
+  envelope: string;
+  burn_hash: string;
+  kill_hash: string;
+  ttl: number;
+  blobs: string[];
+}
+
+export async function postSlot(locator: string, body: SlotPost): Promise<Result<null>> {
+  const res = await request(`/v1/slots/${locator}`, json(body));
+  return res?.status === 201 ? { ok: true, value: null } : { ok: false, error: failure(res) };
+}
+
+export async function getSlot(locator: string): Promise<Result<string>> {
+  const res = await request(`/v1/slots/${locator}`);
+  if (res?.status === 200) {
+    try {
+      const body = (await res.json()) as { envelope?: unknown };
+      if (typeof body.envelope === "string") return { ok: true, value: body.envelope };
+    } catch {
+      /* fall through */
+    }
+    return { ok: false, error: "server" };
+  }
+  return { ok: false, error: failure(res) };
+}
+
+/** Fire and forget is not good enough for destruction: retry a few times. */
+async function destroy(path: string, body: unknown): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    const res = await request(path, json(body));
+    if (res?.status === 204) return;
+    await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+  }
+}
+
+export const burnSlot = (locator: string, burn: string) => destroy(`/v1/slots/${locator}/burn`, { burn });
+export const killSlot = (locator: string, kill: string) => destroy(`/v1/slots/${locator}/kill`, { kill });

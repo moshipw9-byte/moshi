@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["crypto", "tests/unit", "tests/browser"]
+  "include": ["crypto", "client/src", "tests/unit", "tests/browser"]
 }

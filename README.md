@@ -12,6 +12,8 @@ Moshi is a website for sending a secret message to one person. The message is lo
 npm ci
 npm test                      # type check, unit tests, independent vector check
 npm run test:browser-crypto   # crypto vectors in real browsers
+npm run test:e2e              # end-to-end flows against a local Worker (Playwright)
+npm run dev                   # run the site locally with throwaway secrets
 ```
 
 The independent vector check needs Python 3 with `pynacl` and `cryptography`.

@@ -1,0 +1,588 @@
+// Moshi client. One page at "/": screens are shown and hidden in place, so the URL,
+// the history and the title never change (BRIEF 10). Nothing is written to the device.
+import {
+  KIND_MESSAGE,
+  MAX_TEXT_CHARS,
+  b64uDecode,
+  b64uEncode,
+  decodePlaintext,
+  encodePlaintext,
+  newKillToken,
+  openEnvelope,
+  sealEnvelope,
+  tokenHash,
+  wipe,
+  wipeKeys,
+  type Plaintext,
+  type SlotKeys,
+} from "../../crypto/index.ts";
+import * as api from "./api.ts";
+import * as i18n from "./i18n.ts";
+import { KdfError, keysFromSentence, wasmAvailable } from "./kdf.ts";
+import { check, generateSentence, type Verdict } from "./sentence.ts";
+
+declare const __API_ORIGIN__: string;
+declare const __ONION__: string;
+
+const LEAVE_URL = "https://www.bbc.com/weather";
+const TTLS = [600, 3600, 86400, 604800, 2592000] as const;
+const DEFAULT_TTL = 86400;
+
+type Screen = "home" | "safety" | "write" | "sentence" | "sent" | "collect" | "read" | "reply" | "nothing" | "nowasm";
+
+// ------------------------------------------------------------------ state
+// Everything sensitive lives in these variables and in form fields, and nowhere else.
+
+interface Draft {
+  text: string;
+  ttl: number;
+}
+
+interface Session {
+  /** The sentence the message was collected with. */
+  sentence: string;
+  keys: SlotKeys;
+  message: Plaintext;
+}
+
+let draft: Draft = { text: "", ttl: DEFAULT_TTL };
+/** The last generated sentence on each sentence screen, to tell generated from typed. */
+const generated = { post: "", reply: "" };
+let lastSentSentence = "";
+let session: Session | null = null;
+let busy = false;
+
+// -------------------------------------------------------------------- DOM
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const screens = () => document.querySelectorAll<HTMLElement>("section[data-screen]");
+let currentScreen: Screen = "home";
+
+function show(name: Screen): void {
+  currentScreen = name;
+  let section: HTMLElement | null = null;
+  screens().forEach((s) => {
+    const on = s.dataset.screen === name;
+    s.hidden = !on;
+    if (on) section = s;
+  });
+  const sec = section as HTMLElement | null;
+  const backTo = sec?.dataset.backTo;
+  const backLabel = i18n.t(sec?.dataset.backLabel ?? "app.back");
+  document.querySelectorAll<HTMLButtonElement>("[data-back]").forEach((b) => {
+    b.hidden = !backTo;
+    b.textContent = backLabel;
+    b.dataset.target = backTo ?? "";
+  });
+  if (backTo) document.body.dataset.hasBack = "";
+  else delete document.body.dataset.hasBack;
+  setStatus("");
+  window.scrollTo(0, 0);
+  sec?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+}
+
+function setStatus(text: string): void {
+  $("status").textContent = text;
+}
+
+function setError(id: string, text: string): void {
+  $(id).textContent = text;
+}
+
+function setBusy(button: HTMLButtonElement, on: boolean, labelKey: string, busyKey: string): void {
+  busy = on;
+  button.disabled = on;
+  button.setAttribute("aria-busy", String(on));
+  button.textContent = i18n.t(on ? busyKey : labelKey);
+  setStatus(on ? i18n.t(busyKey) : "");
+}
+
+function errorText(e: api.Failure | "memory" | "failed"): string {
+  switch (e) {
+    case "rate_limited":
+      return i18n.t("error.rate_limited");
+    case "network":
+      return i18n.t("error.network");
+    case "occupied":
+      return i18n.t("error.occupied");
+    case "memory":
+      return i18n.t("error.memory");
+    default:
+      return i18n.t("error.server");
+  }
+}
+
+function chars(s: string): number {
+  return [...s].length;
+}
+
+function fillTtl(select: HTMLSelectElement, value: number): void {
+  select.replaceChildren(
+    ...TTLS.map((s) => {
+      const o = document.createElement("option");
+      o.value = String(s);
+      o.textContent = i18n.t(`ttl.${s}`);
+      o.selected = s === value;
+      return o;
+    }),
+  );
+}
+
+function formatExpiry(ms: number): string {
+  // English uses British conventions (BRIEF: UK English): "Monday 30 November at 16:45".
+  const locale = i18n.code() === "en" ? "en-GB" : i18n.code();
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(ms));
+}
+
+function siteName(): string {
+  return __API_ORIGIN__ ? new URL(__API_ORIGIN__).host : location.host;
+}
+
+// -------------------------------------------------------------- wipe all
+
+/** Clear every sensitive value held by the page. Used by Leave now, Done and Close and forget. */
+function forgetEverything(): void {
+  if (session) {
+    wipeKeys(session.keys);
+    session = null;
+  }
+  draft = { text: "", ttl: DEFAULT_TTL };
+  generated.post = "";
+  generated.reply = "";
+  lastSentSentence = "";
+  document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("textarea, input[type=text]").forEach((f) => {
+    f.value = "";
+  });
+  document.querySelectorAll<HTMLElement>("[data-sensitive], .sentence-box").forEach((el) => {
+    el.textContent = "";
+  });
+  ["write-error", "sentence-error", "collect-error", "reply-error", "copy-status"].forEach((id) => setError(id, ""));
+}
+
+function leaveNow(): void {
+  forgetEverything();
+  document.body.replaceChildren();
+  document.title = "";
+  // Replace this page's history entry so Back does not return here.
+  location.replace(LEAVE_URL);
+}
+
+// ------------------------------------------------------------------- meter
+
+function renderMeter(prefix: "" | "reply-", v: Verdict | null, checking = false): void {
+  const meter = $(prefix ? "reply-meter" : "meter");
+  const word = $(prefix ? "reply-meter-word" : "meter-word");
+  const text = $(prefix ? "reply-meter-text" : "meter-text");
+  if (checking) {
+    text.textContent = i18n.t("meter.checking");
+    return;
+  }
+  if (v?.reason === "unavailable") {
+    meter.dataset.level = "0";
+    word.textContent = "";
+    text.textContent = i18n.t("error.network");
+    return;
+  }
+  if (!v || v.level === 0) {
+    meter.dataset.level = "0";
+    word.textContent = "";
+    text.textContent = "";
+    return;
+  }
+  meter.dataset.level = String(v.level);
+  word.textContent = i18n.t(v.level === 4 ? "meter.strong" : v.level === 3 ? "meter.fair" : "meter.weak");
+  const msg =
+    v.reason === "generated"
+      ? i18n.t("sentence.generated_note")
+      : v.reason === "strong"
+        ? i18n.t("meter.strong_typed", { count: v.count })
+        : v.reason === "too_few_words"
+          ? i18n.t("meter.too_few_words", { count: v.count })
+          : v.reason === "known_phrase"
+            ? i18n.t("meter.known_phrase")
+            : i18n.t("meter.too_guessable");
+  // The bar and word are hidden from screen readers; they hear the level in the text instead.
+  const level = document.createElement("span");
+  level.className = "visually-hidden";
+  level.textContent = `${word.textContent}. `;
+  text.replaceChildren(level, msg);
+}
+
+async function assess(field: HTMLTextAreaElement, which: "post" | "reply"): Promise<Verdict> {
+  const value = field.value;
+  const isGenerated = generated[which] !== "" && value.trim() === generated[which];
+  return check(value, { generated: isGenerated, english: i18n.code() === "en" });
+}
+
+function debounce(fn: () => void, ms: number): () => void {
+  let h: ReturnType<typeof setTimeout> | undefined;
+  return () => {
+    clearTimeout(h);
+    h = setTimeout(fn, ms);
+  };
+}
+
+async function suggest(which: "post" | "reply"): Promise<void> {
+  const field = $<HTMLTextAreaElement>(which === "post" ? "sentence" : "reply-next");
+  generated[which] = await generateSentence();
+  field.value = generated[which];
+  renderMeter(which === "post" ? "" : "reply-", await assess(field, which));
+  $("sentence-english").hidden = i18n.code() === "en";
+}
+
+// --------------------------------------------------------------- posting
+
+async function seal(keys: SlotKeys, plaintext: Plaintext, ttl: number): Promise<api.Result<null>> {
+  const pt = encodePlaintext(plaintext);
+  const kill = newKillToken();
+  try {
+    const envelope = await sealEnvelope(keys, KIND_MESSAGE, pt);
+    return await api.postSlot(b64uEncode(keys.locator), {
+      envelope: b64uEncode(envelope),
+      burn_hash: await tokenHash(keys.burn),
+      kill_hash: await tokenHash(kill),
+      ttl,
+      blobs: [],
+    });
+  } finally {
+    wipe(pt, kill);
+  }
+}
+
+async function onSend(): Promise<void> {
+  if (busy) return;
+  const button = $<HTMLButtonElement>("send");
+  const field = $<HTMLTextAreaElement>("sentence");
+  setError("sentence-error", "");
+  const verdict = await assess(field, "post");
+  renderMeter("", verdict);
+  if (!verdict.ok) {
+    setError("sentence-error", $("meter-text").lastChild?.textContent ?? "");
+    field.focus();
+    return;
+  }
+  const sentence = field.value;
+  setBusy(button, true, "sentence.send", "sentence.working");
+  let keys: SlotKeys | undefined;
+  try {
+    keys = await keysFromSentence(sentence);
+    const res = await seal(keys, { v: 1, text: draft.text }, draft.ttl);
+    if (!res.ok) {
+      setError("sentence-error", errorText(res.error));
+      return;
+    }
+    const expires = Date.now() + draft.ttl * 1000;
+    lastSentSentence = sentence;
+    draft = { text: "", ttl: DEFAULT_TTL };
+    $<HTMLTextAreaElement>("msg").value = "";
+    field.value = "";
+    generated.post = "";
+    showSent({ expires, reply: false, nextSentence: "" });
+  } catch (e) {
+    setError("sentence-error", errorText(e instanceof KdfError ? e.kind : "failed"));
+  } finally {
+    wipeKeys(keys);
+    setBusy(button, false, "sentence.send", "sentence.working");
+  }
+}
+
+function showSent(opts: { expires: number; reply: boolean; nextSentence: string }): void {
+  $("sent-lead").textContent = i18n.t(opts.reply ? "sent.reply_lead" : "sent.lead");
+  $("sent-expires").textContent = formatExpiry(opts.expires);
+  $("sent-tell").hidden = opts.reply;
+  $("sent-same").hidden = !opts.reply;
+  $("sent-tell-body").textContent = i18n.t("sent.tell_body", { domain: siteName() });
+  const toggle = $<HTMLButtonElement>("sent-toggle");
+  toggle.textContent = i18n.t("sent.show_sentence");
+  toggle.setAttribute("aria-expanded", "false");
+  $("sent-sentence").hidden = true;
+  $("sent-sentence").textContent = "";
+  $("sent-next").hidden = !opts.nextSentence;
+  $("sent-next-sentence").textContent = opts.nextSentence;
+  show("sent");
+  const smoke = document.querySelector<SVGElement>(".sent-smoke");
+  smoke?.classList.remove("rising");
+  void smoke?.getBoundingClientRect();
+  smoke?.classList.add("rising");
+}
+
+// ------------------------------------------------------------- collecting
+
+async function onOpen(): Promise<void> {
+  if (busy) return;
+  const button = $<HTMLButtonElement>("open");
+  const field = $<HTMLTextAreaElement>("collect-sentence");
+  setError("collect-error", "");
+  if (!field.value.trim()) {
+    setError("collect-error", i18n.t("collect.empty"));
+    field.focus();
+    return;
+  }
+  const sentence = field.value;
+  setBusy(button, true, "collect.open", "collect.working");
+  let keys: SlotKeys | undefined;
+  let keep = false;
+  try {
+    keys = await keysFromSentence(sentence);
+    const locator = b64uEncode(keys.locator);
+    const res = await api.getSlot(locator);
+    if (!res.ok) {
+      if (res.error === "not_found") {
+        field.value = "";
+        show("nothing");
+      } else setError("collect-error", errorText(res.error));
+      return;
+    }
+    let message: Plaintext;
+    let envelope: Uint8Array | undefined;
+    try {
+      envelope = b64uDecode(res.value);
+      const opened = await openEnvelope(keys, envelope);
+      message = decodePlaintext(opened.plaintext);
+      wipe(opened.plaintext);
+    } catch {
+      // Not decryptable with this sentence: show the same screen as every other failure.
+      field.value = "";
+      show("nothing");
+      return;
+    } finally {
+      wipe(envelope);
+    }
+    // Destroy the copy on the server now that it is safely in memory.
+    void api.burnSlot(locator, b64uEncode(keys.burn));
+    field.value = "";
+    session = { sentence, keys, message };
+    keep = true;
+    showRead();
+  } catch (e) {
+    setError("collect-error", errorText(e instanceof KdfError ? e.kind : "failed"));
+  } finally {
+    if (!keep) wipeKeys(keys);
+    setBusy(button, false, "collect.open", "collect.working");
+  }
+}
+
+function showRead(): void {
+  if (!session) return show("home");
+  $("read-text").textContent = session.message.text;
+  const next = session.message.next_sentence ?? "";
+  $("read-next").hidden = !next;
+  $("read-next-sentence").textContent = next;
+  $("copy-status").textContent = "";
+  show("read");
+}
+
+async function onCopy(): Promise<void> {
+  if (!session) return;
+  try {
+    await navigator.clipboard.writeText(session.message.text);
+    $("copy-status").textContent = i18n.t("read.copied");
+  } catch {
+    $("copy-status").textContent = i18n.t("read.copy_failed");
+  }
+}
+
+// ---------------------------------------------------------------- replying
+
+async function enterReply(): Promise<void> {
+  if (!session) return show("home");
+  const intoNew = !!session.message.next_sentence;
+  $("reply-lead").textContent = i18n.t(intoNew ? "reply.lead_new" : "reply.lead_same");
+  fillTtl($<HTMLSelectElement>("reply-ttl"), DEFAULT_TTL);
+  updateCount("reply-text", "reply-count");
+  show("reply");
+  if (!$<HTMLTextAreaElement>("reply-next").value) await suggest("reply");
+}
+
+async function onReplySend(): Promise<void> {
+  if (busy || !session) return;
+  const button = $<HTMLButtonElement>("reply-send");
+  const text = $<HTMLTextAreaElement>("reply-text").value;
+  setError("reply-error", "");
+  if (!text.trim()) return setError("reply-error", i18n.t("write.empty"));
+  if (chars(text) > MAX_TEXT_CHARS) {
+    return setError("reply-error", i18n.t("write.too_long", { over: chars(text) - MAX_TEXT_CHARS }));
+  }
+  const wantsNew = $<HTMLInputElement>("reply-new").checked;
+  const nextField = $<HTMLTextAreaElement>("reply-next");
+  let nextSentence = "";
+  if (wantsNew) {
+    const verdict = await assess(nextField, "reply");
+    renderMeter("reply-", verdict);
+    if (!verdict.ok) {
+      setError("reply-error", $("reply-meter-text").lastChild?.textContent ?? "");
+      nextField.focus();
+      return;
+    }
+    nextSentence = nextField.value.trim();
+  }
+  const ttl = Number($<HTMLSelectElement>("reply-ttl").value);
+  // The reply goes under the new sentence the contact set, if any; otherwise under the same sentence.
+  const target = session.message.next_sentence ?? session.sentence;
+  setBusy(button, true, "reply.send", "reply.working");
+  let keys: SlotKeys | undefined;
+  try {
+    keys = target === session.sentence ? session.keys : await keysFromSentence(target);
+    const res = await seal(keys, { v: 1, text, next_sentence: nextSentence || undefined }, ttl);
+    if (!res.ok) {
+      setError("reply-error", errorText(res.error));
+      return;
+    }
+    const expires = Date.now() + ttl * 1000;
+    forgetEverything();
+    showSent({ expires, reply: true, nextSentence });
+  } catch (e) {
+    setError("reply-error", errorText(e instanceof KdfError ? e.kind : "failed"));
+  } finally {
+    if (keys && keys !== session?.keys) wipeKeys(keys);
+    setBusy(button, false, "reply.send", "reply.working");
+  }
+}
+
+// ------------------------------------------------------------------ write
+
+function updateCount(fieldId: string, countId: string): void {
+  const n = chars($<HTMLTextAreaElement>(fieldId).value);
+  const fmt = new Intl.NumberFormat(i18n.code() === "en" ? "en-GB" : i18n.code());
+  $(countId).textContent = i18n.t("write.count", { used: fmt.format(n), max: fmt.format(MAX_TEXT_CHARS) });
+}
+
+async function onWriteNext(): Promise<void> {
+  const text = $<HTMLTextAreaElement>("msg").value;
+  setError("write-error", "");
+  if (!text.trim()) return setError("write-error", i18n.t("write.empty"));
+  if (chars(text) > MAX_TEXT_CHARS) {
+    return setError("write-error", i18n.t("write.too_long", { over: chars(text) - MAX_TEXT_CHARS }));
+  }
+  draft = { text, ttl: Number($<HTMLSelectElement>("ttl").value) };
+  show("sentence");
+  if (!$<HTMLTextAreaElement>("sentence").value) await suggest("post");
+}
+
+// ------------------------------------------------------------- navigation
+
+function go(target: string): void {
+  switch (target) {
+    case "write":
+      fillTtl($<HTMLSelectElement>("ttl"), draft.ttl);
+      updateCount("msg", "msg-count");
+      return show("write");
+    case "reply":
+      void enterReply();
+      return;
+    case "read":
+      return showRead();
+    case "home":
+      if (currentScreen === "sent" || currentScreen === "nothing") forgetEverything();
+      return show("home");
+    default:
+      return show(target as Screen);
+  }
+}
+
+// ---------------------------------------------------------- safety hooks
+
+function installSafety(): void {
+  $("leave").addEventListener("click", leaveNow);
+  let lastEscape = Number.NEGATIVE_INFINITY;
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const now = performance.now();
+    if (now - lastEscape < 1000) leaveNow();
+    lastEscape = now;
+  });
+  // Hide everything when the user switches app or tab (BRIEF 10).
+  const cover = $("cover");
+  document.addEventListener("visibilitychange", () => {
+    const hidden = document.visibilityState === "hidden";
+    cover.hidden = !hidden;
+    document.body.classList.toggle("covered", hidden);
+  });
+  // Belt and braces: the page never stores anything, and it should not be restored from the back-forward cache.
+  window.addEventListener("pagehide", forgetEverything);
+}
+
+function fillLanguages(): void {
+  const select = $<HTMLSelectElement>("lang");
+  const codes = Object.keys(i18n.LIVE);
+  $("lang-row").hidden = codes.length < 2;
+  select.replaceChildren(
+    ...codes.map((c) => {
+      const o = document.createElement("option");
+      o.value = c;
+      o.textContent = i18n.languageName(c);
+      o.lang = c;
+      o.selected = c === i18n.code();
+      return o;
+    }),
+  );
+  $("translate-body").textContent = i18n.t("safety.translate_body", {
+    languages: codes.map((c) => i18n.languageName(c)).join(", "),
+  });
+  const onion = $("onion");
+  if (__ONION__) onion.textContent = __ONION__;
+  else onion.textContent = i18n.t("safety.limits_1_pending");
+}
+
+async function init(): Promise<void> {
+  await i18n.load(i18n.detect());
+  i18n.apply();
+  fillLanguages();
+  installSafety();
+
+  document.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-go], [data-back]");
+    if (!el || busy) return;
+    if (el.dataset.go) go(el.dataset.go);
+    else if (el.dataset.target) go(el.dataset.target);
+  });
+  $("lang").addEventListener("change", async (e) => {
+    await i18n.load((e.target as HTMLSelectElement).value);
+    i18n.apply();
+    fillLanguages();
+    show(currentScreen);
+  });
+  $("msg").addEventListener("input", () => updateCount("msg", "msg-count"));
+  $("reply-text").addEventListener("input", () => updateCount("reply-text", "reply-count"));
+  $("write-next").addEventListener("click", () => void onWriteNext());
+  $("suggest").addEventListener("click", () => void suggest("post"));
+  $("reply-suggest").addEventListener("click", () => void suggest("reply"));
+  $("send").addEventListener("click", () => void onSend());
+  $("open").addEventListener("click", () => void onOpen());
+  $("copy").addEventListener("click", () => void onCopy());
+  $("forget").addEventListener("click", () => {
+    forgetEverything();
+    show("home");
+  });
+  $("reply-send").addEventListener("click", () => void onReplySend());
+  $("reply-new").addEventListener("change", (e) => {
+    $("reply-new-group").hidden = !(e.target as HTMLInputElement).checked;
+  });
+  $("sent-toggle").addEventListener("click", () => {
+    const box = $("sent-sentence");
+    const open = box.hidden;
+    box.hidden = !open;
+    box.textContent = open ? lastSentSentence : "";
+    $("sent-toggle").textContent = i18n.t(open ? "sent.hide_sentence" : "sent.show_sentence");
+    $("sent-toggle").setAttribute("aria-expanded", String(open));
+  });
+  const recheck = (which: "post" | "reply") =>
+    debounce(async () => {
+      const field = $<HTMLTextAreaElement>(which === "post" ? "sentence" : "reply-next");
+      renderMeter(which === "post" ? "" : "reply-", null, true);
+      renderMeter(which === "post" ? "" : "reply-", await assess(field, which));
+    }, 300);
+  $("sentence").addEventListener("input", recheck("post"));
+  $("reply-next").addEventListener("input", recheck("reply"));
+
+  show(wasmAvailable() ? "home" : "nowasm");
+}
+
+void init();

@@ -1,0 +1,342 @@
+import { test, expect, type Page, type BrowserContext, type Request } from "@playwright/test";
+import * as m from "../../crypto/index.ts";
+
+// ------------------------------------------------------------------ helpers
+
+const octet = () => 1 + Math.floor(Math.random() * 254);
+/** Each context gets its own client address so the 5-per-minute limit applies per test, as in production. */
+async function newContext(browser: import("@playwright/test").Browser, opts: { viewport?: { width: number; height: number } } = {}) {
+  return browser.newContext({
+    ...opts,
+    // A random address per context (about 16 million choices), so runs never share a rate-limit counter.
+    extraHTTPHeaders: { "CF-Connecting-IP": `10.${octet()}.${octet()}.${octet()}` },
+  });
+}
+
+interface Watch {
+  requests: Request[];
+  pageErrors: string[];
+}
+
+function watch(ctx: BrowserContext): Watch {
+  const w: Watch = { requests: [], pageErrors: [] };
+  ctx.on("request", (r) => w.requests.push(r));
+  ctx.on("page", (p) => p.on("pageerror", (e) => w.pageErrors.push(e.message)));
+  // Leave now goes to a public site; answer it locally so tests never touch the network.
+  void ctx.route("https://www.bbc.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<title>Weather</title>weather" }));
+  return w;
+}
+
+async function secretsFor(sentence: string, plaintextText: string) {
+  const normalised = m.normaliseSentence(sentence);
+  const master = await m.deriveMaster(normalised);
+  const keyB = await m.hkdf32(master, m.INFO.aesgcm);
+  const k = await m.deriveSlotKeys(master);
+  const forms = (b: Uint8Array) => [m.toHex(b), m.b64uEncode(b), Buffer.from(b).toString("base64")];
+  return [sentence.trim(), normalised, plaintextText, ...forms(master), ...forms(k.keyA), ...forms(keyB)];
+}
+
+/** BRIEF 14 leak test: no request URL, header or body carries a secret, and no request leaves the site (except Leave now). */
+async function assertNoLeaks(w: Watch, secrets: string[], origin: string) {
+  for (const r of w.requests) {
+    const url = new URL(r.url());
+    if (url.protocol === "data:" || url.protocol === "blob:") continue;
+    if (url.origin !== origin) {
+      expect(url.href, "only Leave now may leave the site").toMatch(/^https:\/\/www\.bbc\.com\/weather/);
+      continue;
+    }
+    const headers = JSON.stringify(await r.allHeaders());
+    const body = r.postData() ?? "";
+    for (const s of secrets) {
+      if (!s || s.length < 6) continue;
+      expect(r.url().includes(s), `secret in URL ${r.url()}`).toBe(false);
+      expect(headers.includes(s), `secret in headers of ${r.url()}`).toBe(false);
+      expect(body.includes(s), `secret in body of ${r.url()}`).toBe(false);
+    }
+  }
+}
+
+/** BRIEF 14 storage test. */
+async function assertNoStorage(page: Page) {
+  const s = await page.evaluate(async () => ({
+    local: localStorage.length,
+    session: sessionStorage.length,
+    cookie: document.cookie,
+    idb: indexedDB.databases ? (await indexedDB.databases()).length : 0,
+    caches: "caches" in self ? (await caches.keys()).length : 0,
+    sw: navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0,
+  }));
+  expect(s).toEqual({ local: 0, session: 0, cookie: "", idb: 0, caches: 0, sw: 0 });
+  expect(await page.context().cookies()).toEqual([]);
+}
+
+async function assertNeutral(page: Page) {
+  expect(await page.title()).toBe("Notes");
+  expect(new URL(page.url()).pathname).toBe("/");
+  expect(new URL(page.url()).search + new URL(page.url()).hash).toBe("");
+  expect(await page.getAttribute("html", "translate")).toBe("no");
+  expect(await page.locator('meta[name="google"][content="notranslate"]').count()).toBe(1);
+}
+
+async function post(page: Page, text: string, sentence?: string): Promise<string> {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Post a message" }).click();
+  await page.getByLabel("Your message").fill(text);
+  await page.getByRole("button", { name: "Next: choose the sentence" }).click();
+  const field = page.getByLabel("Your sentence");
+  await expect(field).toHaveValue(/^(\S+ ){6}\S+$/);
+  if (sentence) await field.fill(sentence);
+  const used = await field.inputValue();
+  await assertNeutral(page);
+  await page.getByRole("button", { name: "Lock and send up" }).click();
+  await expect(page.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
+  return used;
+}
+
+async function collect(page: Page, sentence: string) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Collect a message" }).click();
+  await page.getByLabel("The sentence").fill(sentence);
+  await page.getByRole("button", { name: "Open the message" }).click();
+  await expect(
+    page.getByRole("heading", { name: /Your message|No message is waiting under that sentence/ }),
+  ).toBeVisible({ timeout: 60_000 });
+}
+
+// --------------------------------------------------------------------- tests
+
+test("post, collect once, reply with a new sentence, collect the reply", async ({ browser, baseURL }) => {
+  const sender = await newContext(browser);
+  const ws = watch(sender);
+  const a = await sender.newPage();
+  const text = "Meet at six. Check word: lantern.";
+  const sentence = await post(a, text);
+  await expect(page(a).sentExpiry).toHaveText(/^\w+day \d{1,2} \w+ at \d{2}:\d{2}$/);
+  await expect(a.getByText("Do not collect it yourself")).toBeVisible();
+  await assertNoStorage(a);
+
+  const recipient = await newContext(browser);
+  const wr = watch(recipient);
+  const b = await recipient.newPage();
+  // Capitals and extra spaces are ignored.
+  await collect(b, `  ${sentence.toUpperCase().replace(/ /g, "  \t")} `);
+  await expect(b.locator("#read-text")).toHaveText(text);
+  await expect(b.locator("#read-text")).toHaveAttribute("translate", "no");
+  await assertNeutral(b);
+
+  // A second collection with the same sentence finds nothing.
+  const third = await newContext(browser);
+  const c = await third.newPage();
+  await collect(c, sentence);
+  await expect(c.getByRole("heading", { name: "No message is waiting under that sentence" })).toBeVisible();
+
+  // Reply.
+  await b.getByRole("button", { name: "Reply", exact: true }).click();
+  await b.getByLabel("Your reply").fill("Six is fine. Check word: lantern.");
+  const nextField = b.getByRole("textbox", { name: "New sentence for next time" });
+  await expect(nextField).toHaveValue(/^(\S+ ){6}\S+$/);
+  const next = await nextField.inputValue();
+  await b.getByRole("button", { name: "Lock and send the reply" }).click();
+  await expect(b.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
+  await expect(b.locator("#sent-next-sentence")).toHaveText(next);
+  await assertNoStorage(b);
+
+  // The sender collects the reply under the original sentence and learns the new one.
+  await collect(a, sentence);
+  await expect(a.locator("#read-text")).toHaveText("Six is fine. Check word: lantern.");
+  await expect(a.locator("#read-next-sentence")).toHaveText(next);
+
+  // The sender's next reply goes under the new sentence.
+  await a.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(a.getByText("Your reply waits under the new sentence your contact set.")).toBeVisible();
+  await a.getByLabel("Your reply").fill("Agreed.");
+  await a.getByLabel("Set a new sentence for next time").uncheck();
+  await a.getByRole("button", { name: "Lock and send the reply" }).click();
+  await expect(a.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
+  await collect(b, next);
+  await expect(b.locator("#read-text")).toHaveText("Agreed.");
+  await expect(b.locator("#read-next")).toBeHidden();
+  await assertNoStorage(a);
+  await assertNoStorage(b);
+
+  const secrets = [
+    ...(await secretsFor(sentence, text)),
+    ...(await secretsFor(next, "Six is fine. Check word: lantern.")),
+  ];
+  await assertNoLeaks(ws, secrets, baseURL!);
+  await assertNoLeaks(wr, secrets, baseURL!);
+  expect(ws.pageErrors).toEqual([]);
+  expect(wr.pageErrors).toEqual([]);
+  await Promise.all([sender.close(), recipient.close(), third.close()]);
+});
+
+function page(p: Page) {
+  return { sentExpiry: p.locator("#sent-expires") };
+}
+
+test("a wrong sentence shows the same screen as an empty slot", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  const sentence = await post(p, "hello there");
+  await collect(p, sentence + " extra");
+  await expect(p.getByRole("heading", { name: "No message is waiting under that sentence" })).toBeVisible();
+  await expect(p.getByLabel("The sentence")).toHaveValue("");
+  await ctx.close();
+});
+
+test("weak typed sentences are refused; a strong typed sentence is accepted", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  await p.goto("/");
+  await p.getByRole("button", { name: "Post a message" }).click();
+  await p.getByLabel("Your message").fill("test");
+  await p.getByRole("button", { name: "Next: choose the sentence" }).click();
+  const field = p.getByLabel("Your sentence");
+  await expect(field).toHaveValue(/\S/);
+  const send = p.getByRole("button", { name: "Lock and send up" });
+
+  await field.fill("only five words right here");
+  await send.click();
+  await expect(p.getByRole("alert")).toContainText("Use at least six words. You have 5.");
+
+  await field.fill("The quick brown fox jumps over the lazy dog");
+  await send.click();
+  await expect(p.getByRole("alert")).toContainText("This is a known phrase.");
+
+  await field.fill("Our Father, who art in Heaven, hallowed be thy name");
+  await send.click();
+  await expect(p.getByRole("alert")).toContainText("This is a known phrase.");
+
+  for (const weak of ["the the the the the the the", "my name is john and i live here", "we will meet at the market on friday"]) {
+    await field.fill(weak);
+    await send.click();
+    await expect(p.getByRole("alert")).toContainText("too easy to guess", { timeout: 20_000 });
+    await expect(p.locator("#meter-word")).toHaveText(/Weak|Fair/);
+  }
+
+  // Unique per run, so that projects running one after another do not share a slot.
+  await field.fill(`grandmother's purple bicycle argued quietly with seventeen pelicans ${Math.random().toString(36).slice(2, 8)}`);
+  await expect(p.locator("#meter-word")).toHaveText("Strong", { timeout: 20_000 });
+  await send.click();
+  await expect(p.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
+  await ctx.close();
+});
+
+test("Leave now clears the page and replaces it with a neutral site", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  watch(ctx);
+  const p = await ctx.newPage();
+  await p.goto("/");
+  await p.getByRole("button", { name: "Post a message" }).click();
+  await p.getByLabel("Your message").fill("secret words");
+  const before = await p.evaluate(() => history.length);
+  await p.getByRole("button", { name: "Leave now" }).click();
+  await p.waitForURL("https://www.bbc.com/weather**");
+  expect(await p.evaluate(() => history.length)).toBe(before);
+  await assertNoStorage(p);
+  await ctx.close();
+});
+
+test("pressing Escape twice within a second leaves; once does not", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  watch(ctx);
+  const p = await ctx.newPage();
+  await p.goto("/");
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(1200);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(300);
+  expect(p.url()).not.toContain("bbc.com");
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Escape");
+  await p.waitForURL("https://www.bbc.com/weather**");
+  await ctx.close();
+});
+
+test("the message hides when the page is hidden and returns when visible", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  const sentence = await post(p, "hide me");
+  await collect(p, sentence);
+  await expect(p.locator("#read-text")).toBeVisible();
+  const setVisibility = (state: "hidden" | "visible") =>
+    p.evaluate((s) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await setVisibility("hidden");
+  await expect(p.locator("#read-text")).toBeHidden();
+  await expect(p.locator("#cover")).toBeVisible();
+  await setVisibility("visible");
+  await expect(p.locator("#read-text")).toBeVisible();
+  await expect(p.locator("#cover")).toBeHidden();
+  await ctx.close();
+});
+
+test("Close and forget empties the message from the page", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  const sentence = await post(p, "forget me");
+  await collect(p, sentence);
+  await p.getByRole("button", { name: "Close and forget" }).click();
+  await expect(p.getByRole("heading", { name: "Leave a message only one person can open." })).toBeVisible();
+  expect(await p.locator("#read-text").textContent()).toBe("");
+  expect(await p.content()).not.toContain("forget me");
+  await ctx.close();
+});
+
+test("every text field switches off browser help", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  await p.goto("/");
+  const fields = p.locator("textarea, input[type=text]");
+  const n = await fields.count();
+  expect(n).toBeGreaterThan(0);
+  for (let i = 0; i < n; i++) {
+    const f = fields.nth(i);
+    await expect(f).toHaveAttribute("autocomplete", "off");
+    await expect(f).toHaveAttribute("autocorrect", "off");
+    await expect(f).toHaveAttribute("autocapitalize", "off");
+    await expect(f).toHaveAttribute("spellcheck", "false");
+    await expect(f).toHaveAttribute("translate", "no");
+  }
+  await ctx.close();
+});
+
+test("index.html carries integrity on every script and stylesheet, and security headers", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  const res = await p.goto("/");
+  expect(res!.headers()["content-security-policy"]).toContain("default-src 'none'");
+  expect(res!.headers()["cache-control"]).toBe("no-store");
+  for (const sel of ["script[src]", 'link[rel="stylesheet"]']) {
+    const els = p.locator(sel);
+    const n = await els.count();
+    expect(n).toBeGreaterThan(0);
+    for (let i = 0; i < n; i++) await expect(els.nth(i)).toHaveAttribute("integrity", /^sha384-/);
+  }
+  expect(await p.locator("[style]").count()).toBe(0);
+  await ctx.close();
+});
+
+test("too many attempts shows the wait message", async ({ browser }) => {
+  // The limiter counts in fixed one-minute windows, so a run that straddles a boundary may
+  // get up to 10 attempts through. The wait message must appear within 11.
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  let limited = false;
+  for (let i = 0; i < 11 && !limited; i++) {
+    await p.goto("/");
+    await p.getByRole("button", { name: "Collect a message" }).click();
+    await p.getByLabel("The sentence").fill(`nobody wrote this sentence number ${i} today ok`);
+    await p.getByRole("button", { name: "Open the message" }).click();
+    const outcome = await Promise.race([
+      p.getByRole("heading", { name: "No message is waiting under that sentence" }).waitFor({ timeout: 60_000 }).then(() => "nothing"),
+      p.getByText("Please wait a few minutes before trying again.").waitFor({ timeout: 60_000 }).then(() => "limited"),
+    ]);
+    limited = outcome === "limited";
+    if (limited) expect(i).toBeGreaterThanOrEqual(5);
+  }
+  expect(limited).toBe(true);
+  await ctx.close();
+});

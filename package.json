@@ -12,15 +12,23 @@
     "vectors": "node --experimental-strip-types crypto/make-vectors.ts",
     "test:vectors-independent": "python3 -I tests/unit/verify_vectors.py crypto/vectors.json",
     "test:browser-crypto": "node tests/browser/run.mjs chromium firefox webkit",
-    "build": "node scripts/build-client.mjs"
+    "build": "node scripts/build-client.mjs",
+    "test:e2e": "npm run build && playwright test --trace off",
+    "dev": "node tests/e2e/dev-secrets.mjs && npm run build && wrangler dev --env-file .dev.vars.e2e"
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
+    "@zxcvbn-ts/core": "4.3.0",
+    "@zxcvbn-ts/language-common": "4.2.0",
+    "@zxcvbn-ts/language-en": "4.1.2",
     "hash-wasm": "4.13.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.8.5",
     "@cloudflare/workers-types": "5.20261129.1",
+    "@fontsource/figtree": "5.3.0",
+    "@fontsource/fraunces": "5.3.0",
+    "@fontsource/spline-sans-mono": "5.3.0",
     "@noble/hashes": "2.0.1",
     "@playwright/test": "1.63.0",
     "@types/node": "22.19.1",

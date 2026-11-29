@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, listDurableObjectIds, runInDurableObject } from "cloudflare:test";
 import { b64u, call, fakeChunk, fakeEnvelope, newIp, postSlot, rand, sha256b64u } from "./helpers";
-import { SECURITY_HEADERS } from "../../worker/index.ts";
+import { SECURITY_HEADERS } from "../../worker/shared.ts";
 
 afterEach(() => vi.useRealTimers());
 
@@ -114,7 +114,7 @@ describe("wrap key rotation", () => {
   });
 
   it("still reads a record wrapped under an older key that is not yet retired", async () => {
-    const { wrapKeysFromEnv } = await import("../../worker/index.ts");
+    const { wrapKeysFromEnv } = await import("../../worker/shared.ts");
     expect(wrapKeysFromEnv(env).current).toBe("20261101");
     expect(Object.keys(wrapKeysFromEnv(env).keys).sort()).toEqual(["20261001", "20261101"]);
   });
