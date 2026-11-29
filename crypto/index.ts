@@ -54,7 +54,8 @@ type Bytes = Uint8Array<ArrayBuffer>;
 
 export function randomBytes(n: number): Bytes {
   const out = new Uint8Array(n);
-  globalThis.crypto.getRandomValues(out);
+  // getRandomValues accepts at most 65,536 bytes per call.
+  for (let i = 0; i < n; i += 65536) globalThis.crypto.getRandomValues(out.subarray(i, Math.min(n, i + 65536)));
   return out;
 }
 

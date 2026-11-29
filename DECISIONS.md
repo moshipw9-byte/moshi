@@ -31,10 +31,41 @@ Each entry has an identifier, a status and the reason.
 
 **D-008: The browser test covers Chromium only in this container.** `tests/browser/run.mjs` runs the vectors in Chromium, Firefox and WebKit. Only Chromium is installed in the development container. CI installs all three engines.
 
+## Worker and storage (milestone 2)
+
+**D-009: One secret per wrap key, instead of a single `WRAP_KEYS` secret.** Brief 6.5 names a single secret, `WRAP_KEYS`. Cloudflare secrets cannot be read back once set. Rotating a single secret that holds every key would therefore mean keeping a copy of all the keys somewhere, which breaks brief 13. Instead, each key is its own secret, `WRAP_KEY_<yyyymmdd>`, and the newest date is current. Rotation adds one secret, and retirement deletes one. No person and no file ever holds an existing key. `docs/SECURITY.md` sets out the procedure, and `scripts/secrets.mjs` carries it out.
+
+**D-010: `LOCATOR_PEPPER` is 32 random bytes in base64url.** The HMAC key is the decoded bytes, and the HMAC data is the decoded 32-byte locator.
+
+**D-011: Empty slots leave nothing in storage.** The Durable Object creates its SQLite table only when a message is stored. A `GET`, `burn` or `kill` on an empty slot therefore leaves no trace that the slot was asked for. Destruction calls `deleteAll()` and does not recreate the table.
+
+**D-012: Strict input checks on the server.**
+- An envelope must decode to exactly 4 KiB, 16 KiB or 64 KiB plus 70 bytes, and start with `0x01 0x01` or `0x01 0x02`.
+- A blob must start with `0x01 0x03`, and be no larger than 1 MiB plus 70 bytes.
+- Tokens and hashes must decode to exactly 32 bytes, and blob ids to exactly 16.
+- Blob ids in a slot must be unique, and there may be at most 10.
+- Anything else on `POST /v1/slots/{locator}` gets `400`. The brief lists only 201 and 409; 400 is for malformed requests and reveals nothing about any slot.
+
+**D-013: `POST /v1/slots/{locator}` during the 10-minute lock gets `409`.** The collector burns the slot before placing a reply in it (brief 3, Reply), so a reply never collides with the lock.
+
+**D-014: A retired wrap key destroys the slot.** If a record's `kid` is no longer configured, collecting it destroys the slot and returns the uniform `404`.
+
+**D-015: The timing of `404`s.** Every slot response waits a random 50 to 150 ms after it has been processed. An expired slot that is destroyed during a `GET` does extra work: it deletes its R2 objects. The random delay is meant to cover that difference. The difference is not measured in CI, because timing in Miniflare does not reflect production.
+
+**D-016: Blob downloads are not rate-limited.** Brief 7.2 limits only slot `GET`s and `POST`s. Blob ids are 128 random bits, known only from inside a decrypted message, so guessing them is not practical. A reader on a slow connection may need to retry.
+
+**D-017: Requests outside `/v1/` and `/`.** A non-`GET` request outside `/v1/` gets `405`. Assets under `/assets/` with a hashed name are cached as immutable. Everything else, including `/`, is `no-store`. The Worker removes `ETag`, `Last-Modified`, `Set-Cookie` and `Server-Timing` from asset responses: an ETag can act as a cookie.
+
+**D-018: Wrangler telemetry is off.** `send_metrics = false` in `wrangler.toml`, and `WRANGLER_SEND_METRICS=false` in the scripts. This keeps the operator's tooling from reporting usage to Cloudflare.
+
+**D-019: Tests use `@cloudflare/vitest-plugin`.** `@cloudflare/vitest-pool-workers` is deprecated and has been renamed. Both are development tools only.
+
 ## Points in the brief that need review
 
 These are not changes. They are places where following the brief exactly has a cost that the owner should know about.
 
 **R-001: `POST /v1/slots/{locator}` reveals whether a slot is occupied.** A `409` reply tells the caller that a message is waiting under that locator, and the message is not collected. POST is allowed 20 requests a minute, against 5 for GET. Anyone who knows or suspects a sentence can therefore check for a waiting message without collecting it, and without the recipient finding a destroyed message. Each guess still costs one Argon2id run. Proposal: count slot POSTs against the stricter GET limit. Blob uploads keep the 20-a-minute limit.
+
+**R-003: The kind byte shows which slots are decoys.** The envelope header (`version | kind`) is not encrypted. Anyone who can unwrap the stored data can therefore see which slots are decoys, and a decoy implies that a real slot exists. That means the operator under compulsion, or a thief who also holds the wrap keys. The sentence-derived keys are still needed to read anything, and slots cannot be linked to each other. Changing this needs protocol version 2, which would move the kind inside the encryption. Recommendation: do it before launch, while no version 1 messages exist.
 
 **R-002: Someone who holds the sentence can block the slot.** Anyone who knows the sentence can post first and so stop the real sender. This follows from the design and is covered by "someone who learns the sentence" in the threat model. It is recorded here so the Safety screen can mention it if the reviewers think it worth saying.

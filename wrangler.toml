@@ -1,0 +1,55 @@
+# Moshi Worker. No account_id, route or domain is kept here on purpose:
+# they are given at deploy time (CLOUDFLARE_ACCOUNT_ID, --routes) so that this
+# file never names the account that hosts the service.
+name = "moshi"
+main = "worker/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+send_metrics = false
+preview_urls = false
+
+[assets]
+directory = "./dist/client"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
+
+[[durable_objects.bindings]]
+name = "SLOTS"
+class_name = "Slot"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Slot"]
+
+[[r2_buckets]]
+binding = "BLOBS"
+bucket_name = "moshi-blobs"
+
+# BRIEF 7.2. Keyed on the connecting IP in Cloudflare's in-memory counter only.
+[[ratelimits]]
+name = "SLOT_GET_LIMIT"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "POST_LIMIT"
+namespace_id = "1002"
+simple = { limit = 20, period = 60 }
+
+# BRIEF 7.3: no logs, no traces, no observability.
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+
+[observability.traces]
+enabled = false
+
+# Secrets (created by scripts/secrets.mjs, never written to any file):
+#   LOCATOR_PEPPER           base64url of 32 random bytes
+#   WRAP_KEY_<yyyymmdd>      base64url of 32 random bytes; the newest date is current
+# Rotation is described in docs/SECURITY.md.
