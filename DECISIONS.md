@@ -267,3 +267,13 @@ Button labels now sit in a `[data-label]` span, so busy states change the words 
 - With the key, figures are exact; the rounding of D-056 is removed, because only the owner sees them.
 - The `/stats` page asks for the key, sends it only in the header, empties the field at once, and hides the table when the page is hidden.
 - If `STATS_KEY` is not set, nobody can see the numbers. Counting continues regardless.
+
+## Delivery audit (2026-11-30)
+
+**D-058: An open page must survive a deployment.** The audit confirmed that after every deployment, all files of the previous release return 404, because Workers Static Assets keeps only the current version. A phone that had the page open from before (phones keep tabs for days) then failed at **Lock and send up** or **Open the message**, since the Argon2id worker script was gone, and its "Generate" step failed because the word-list chunk was gone. The user saw "Something went wrong". Fixes:
+- The Argon2id worker's code is built into `app.js` and started from a `blob:` URL (`worker-src 'self' blob:` is already allowed).
+- The word list and the block list are loaded with the page. Core size rises from 24 KB to 65 KB compressed, inside the 150 KB budget.
+- The parts that still load on demand (strength checker, PDF and office cleaners) report a failure as "Moshi was updated while this page was open… reload the page".
+- A browser test loads the page, makes every `/assets/` request return 404, and then sends and opens a message.
+
+**D-059: The collect screen's own error text.** The generic error said "Nothing was sent", which is wrong when opening a message. Collection failures now say "The message could not be opened on this phone. Nothing was destroyed. Please try again."

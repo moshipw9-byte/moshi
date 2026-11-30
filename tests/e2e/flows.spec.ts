@@ -395,3 +395,35 @@ test("the numbers page is private: nothing without the key, exact totals with it
   for (const r of w.requests) expect(r.url()).not.toContain(key);
   await ctx.close();
 });
+
+test("a page left open across a deployment still sends and opens messages", async ({ browser }) => {
+  // After a deployment, every asset of the previous release returns 404. Simulate that for a
+  // page that was loaded before it: once loaded, block all of /assets/.
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  await p.goto("/");
+  await expect(p.getByRole("button", { name: "Post a message" })).toBeVisible();
+  await p.route("**/assets/**", (r) => r.fulfill({ status: 404, body: "" }));
+  await p.getByRole("button", { name: "Post a message" }).click();
+  await p.getByLabel("Your message").fill("survives a deployment");
+  await p.getByRole("button", { name: "Next: choose the sentence" }).click();
+  const field = p.getByLabel("Your sentence");
+  await expect(field).toHaveValue(/^(\S+ ){6}\S+$/);
+  const sentence = await field.inputValue();
+  await p.getByRole("button", { name: "Lock and send up" }).click();
+  await expect(p.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
+  await p.getByRole("button", { name: "Done" }).click();
+  await p.getByRole("button", { name: "Collect a message" }).click();
+  await p.getByLabel("The sentence", { exact: true }).fill(sentence);
+  await p.getByRole("button", { name: "Open the message" }).click();
+  await expect(p.locator("#read-text")).toHaveText("survives a deployment", { timeout: 60_000 });
+  // An on-demand part that is gone (the strength checker for a typed sentence) says so plainly.
+  await p.getByRole("button", { name: "Close and forget" }).click();
+  await p.getByRole("button", { name: "Post a message" }).click();
+  await p.getByLabel("Your message").fill("x");
+  await p.getByRole("button", { name: "Next: choose the sentence" }).click();
+  await p.getByLabel("Your sentence").fill("grandmother's purple bicycle argued quietly with seventeen pelicans");
+  await p.getByRole("button", { name: "Lock and send up" }).click();
+  await expect(p.getByRole("alert")).toContainText("Moshi was updated while this page was open.", { timeout: 20_000 });
+  await ctx.close();
+});

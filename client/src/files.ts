@@ -13,6 +13,7 @@ import {
 } from "../../crypto/index.ts";
 import * as api from "./api.ts";
 import { cleanImage } from "./clean-image.ts";
+import { loadChunk, UpdatedError } from "./sentence.ts";
 
 /** At most 10 chunks per message (BRIEF 7.1), so at most 10 x CHUNK_DATA_BYTES of file data. */
 export const MAX_CHUNKS = 10;
@@ -35,7 +36,7 @@ export const MIME: Record<Kind, string> = {
 /** Accepted in the file picker. The real check is on the file's bytes. */
 export const ACCEPT = [".jpg", ".jpeg", ".png", ".webp", ".pdf", ".txt", ".docx", ".xlsx", ".odt", ...Object.values(MIME)].join(",");
 
-export type Refusal = "type" | "too_large" | "empty" | "encrypted" | "macro" | "broken" | "too_many";
+export type Refusal = "type" | "too_large" | "empty" | "encrypted" | "macro" | "broken" | "too_many" | "updated";
 
 export class FileRefused extends Error {
   constructor(public reason: Refusal) {
@@ -61,7 +62,7 @@ async function detect(bytes: Uint8Array, file: File): Promise<Kind> {
   if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)) return "webp";
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) return "pdf";
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) {
-    const { detectOffice, OfficeError } = await import("./clean-office.ts");
+    const { detectOffice, OfficeError } = await loadChunk(() => import("./clean-office.ts"));
     try {
       const kind = await detectOffice(bytes);
       if (kind) return kind;
@@ -111,7 +112,7 @@ export async function prepare(file: File): Promise<Prepared> {
       data = out.data;
       type = out.type;
     } else if (kind === "pdf") {
-      const { cleanPdf, EncryptedPdfError } = await import("./clean-pdf.ts");
+      const { cleanPdf, EncryptedPdfError } = await loadChunk(() => import("./clean-pdf.ts"));
       try {
         data = await cleanPdf(bytes);
       } catch (e) {
@@ -119,7 +120,7 @@ export async function prepare(file: File): Promise<Prepared> {
         throw e;
       }
     } else if (kind === "docx" || kind === "xlsx" || kind === "odt") {
-      const { cleanOffice, OfficeError } = await import("./clean-office.ts");
+      const { cleanOffice, OfficeError } = await loadChunk(() => import("./clean-office.ts"));
       try {
         data = cleanOffice(bytes, kind);
       } catch (e) {
@@ -131,6 +132,7 @@ export async function prepare(file: File): Promise<Prepared> {
     }
   } catch (e) {
     if (e instanceof FileRefused) throw e;
+    if (e instanceof UpdatedError) throw new FileRefused("updated");
     throw new FileRefused("broken");
   } finally {
     wipe(bytes);

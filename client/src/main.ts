@@ -22,7 +22,7 @@ import * as api from "./api.ts";
 import * as files from "./files.ts";
 import * as i18n from "./i18n.ts";
 import { KdfError, keysFromSentence, wasmAvailable } from "./kdf.ts";
-import { check, generateSentence, type Verdict } from "./sentence.ts";
+import { UpdatedError, check, generateSentence, type Verdict } from "./sentence.ts";
 
 declare const __API_ORIGIN__: string;
 declare const __ONION__: string;
@@ -237,10 +237,10 @@ function renderMeter(prefix: string, v: Verdict | null, checking = false): void 
     text.textContent = i18n.t("meter.checking");
     return;
   }
-  if (v?.reason === "unavailable") {
+  if (v?.reason === "unavailable" || v?.reason === "updated") {
     meter.dataset.level = "0";
     word.textContent = "";
-    text.textContent = i18n.t("error.network");
+    text.textContent = i18n.t(v.reason === "updated" ? "error.updated" : "error.network");
     return;
   }
   if (!v || v.level === 0) {
@@ -501,7 +501,7 @@ async function onOpen(): Promise<void> {
       if (res.error === "not_found") {
         field.value = "";
         show("nothing");
-      } else setError("collect-error", errorText(res.error));
+      } else setError("collect-error", res.error === "server" ? i18n.t("error.collect_failed") : errorText(res.error));
       return;
     }
     let message: Plaintext;
@@ -529,7 +529,7 @@ async function onOpen(): Promise<void> {
     // Files are downloaded and decrypted first; only then is the server copy destroyed (BRIEF 3).
     void fetchFiles();
   } catch (e) {
-    setError("collect-error", errorText(e instanceof KdfError ? e.kind : "failed"));
+    setError("collect-error", e instanceof KdfError && e.kind === "memory" ? i18n.t("error.memory") : i18n.t("error.collect_failed"));
   } finally {
     if (!keep) wipeKeys(keys);
     setBusy(button, false, "collect.open", "collect.working");
@@ -724,7 +724,7 @@ async function onFilesChosen(list: FileList | null): Promise<void> {
       draft.files.push(f);
       renderDraftFiles();
     } catch (e) {
-      const reason = e instanceof files.FileRefused ? e.reason : "broken";
+      const reason = e instanceof files.FileRefused ? e.reason : e instanceof UpdatedError ? "updated" : "broken";
       errors.push(i18n.t(`files.refused_${reason}`, { name: file.name }));
     } finally {
       preparing--;

@@ -1,6 +1,17 @@
 import { deriveSlotKeys, normaliseSentence, wipe, type SlotKeys } from "../../crypto/index.ts";
 
-declare const __KDF_WORKER_URL__: string;
+/**
+ * The Argon2id worker's code is built into the main bundle and started from a blob: URL
+ * (CSP: worker-src 'self' blob:). A page that stays open across a deployment therefore never
+ * depends on a worker file that the new deployment has removed (DECISIONS.md D-058).
+ */
+declare const __KDF_WORKER_SRC__: string;
+
+let workerUrl: string | undefined;
+function kdfWorkerUrl(): string {
+  workerUrl ??= URL.createObjectURL(new Blob([__KDF_WORKER_SRC__], { type: "text/javascript" }));
+  return workerUrl;
+}
 
 export class KdfError extends Error {
   constructor(public kind: "memory" | "failed") {
@@ -14,7 +25,7 @@ export function keysFromSentence(sentence: string): Promise<SlotKeys> {
   return new Promise((resolve, reject) => {
     let worker: Worker;
     try {
-      worker = new Worker(__KDF_WORKER_URL__);
+      worker = new Worker(kdfWorkerUrl());
     } catch {
       reject(new KdfError("failed"));
       return;

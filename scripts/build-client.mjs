@@ -57,7 +57,7 @@ const app = await build({
   splitting: true,
   loader: { ".txt": "text" },
   define: {
-    __KDF_WORKER_URL__: JSON.stringify(`/assets/${kdfFile}`),
+    __KDF_WORKER_SRC__: JSON.stringify(readFileSync(join(ASSETS, kdfFile), "utf8")),
     __API_ORIGIN__: JSON.stringify(API_ORIGIN),
     __ONION__: JSON.stringify(ONION),
   },

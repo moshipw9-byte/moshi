@@ -1,6 +1,22 @@
 // Sentence generation and strength checks (BRIEF 7.6).
 // The word list and the strength estimator are loaded only when a sentence screen opens.
 import { normaliseSentence } from "../../crypto/index.ts";
+// Loaded with the page, not on demand, so that a deployment while the page is open cannot
+// remove them from under it (DECISIONS.md D-058).
+import wordlistEn from "./wordlist-en.ts";
+import blocklistEn from "./blocklist-en.ts";
+
+/** A part of the page could not be loaded, almost always because Moshi was updated while it was open. */
+export class UpdatedError extends Error {}
+
+/** Load an on-demand part of the page; a failure becomes UpdatedError. */
+export async function loadChunk<T>(load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch {
+    throw new UpdatedError("updated");
+  }
+}
 
 export const GENERATED_WORDS = 7;
 export const MIN_TYPED_WORDS = 6;
@@ -13,8 +29,7 @@ let words: string[] | undefined;
 
 async function wordlist(): Promise<string[]> {
   if (!words) {
-    const mod = await import("./wordlist-en.ts");
-    words = mod.default;
+    words = wordlistEn;
     if (words.length !== 7776) throw new Error("word list must have 7,776 words");
   }
   return words;
@@ -52,8 +67,7 @@ let blocked: string[][] | undefined;
 
 async function blocklist(): Promise<string[][]> {
   if (!blocked) {
-    const mod = await import("./blocklist-en.ts");
-    blocked = mod.default
+    blocked = blocklistEn
       .split("\n")
       .filter((l) => l && !l.startsWith("#"))
       .map((l) => tokens(l))
@@ -97,13 +111,13 @@ export async function isKnownPhrase(sentence: string): Promise<boolean> {
 export type Level = 0 | 1 | 2 | 3 | 4;
 export type Verdict =
   | { ok: true; level: 4; reason: "generated" | "strong"; count: number }
-  | { ok: false; level: Level; reason: "too_few_words" | "known_phrase" | "too_guessable" | "empty" | "unavailable"; count: number };
+  | { ok: false; level: Level; reason: "too_few_words" | "known_phrase" | "too_guessable" | "empty" | "unavailable" | "updated"; count: number };
 
 let estimator: ((s: string) => number) | undefined;
 
 async function log10Guesses(sentence: string): Promise<number> {
   if (!estimator) {
-    const mod = await import("./zxcvbn-en.ts");
+    const mod = await loadChunk(() => import("./zxcvbn-en.ts"));
     estimator = mod.log10Guesses;
   }
   return estimator(sentence);
@@ -117,10 +131,10 @@ async function log10Guesses(sentence: string): Promise<number> {
 export async function check(sentence: string, opts: { generated: boolean; english: boolean }): Promise<Verdict> {
   try {
     return await checkInner(sentence, opts);
-  } catch {
-    // Fail closed: if the checks cannot run (for example a lost connection while loading
-    // the word lists), the sentence is not accepted.
-    return { ok: false, level: 0, reason: "unavailable", count: tokens(sentence).length };
+  } catch (e) {
+    // Fail closed: if the checks cannot run (a lost connection, or a deployment while the page
+    // was open), the sentence is not accepted.
+    return { ok: false, level: 0, reason: e instanceof UpdatedError ? "updated" : "unavailable", count: tokens(sentence).length };
   }
 }
 
