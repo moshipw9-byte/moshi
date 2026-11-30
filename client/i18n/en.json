@@ -194,5 +194,16 @@
   "error.server": "Something went wrong. Nothing was sent. Please try again.",
   "error.wasm_title": "Moshi needs WebAssembly",
   "error.wasm_body": "This browser has WebAssembly switched off, so Moshi cannot lock or open messages. In Tor Browser, set the security level to Safer or Standard for this site. In other browsers, allow JavaScript and WebAssembly for this site.",
-  "error.memory": "This phone ran out of memory while locking or opening. Close other apps and tabs, then try again."
+  "error.memory": "This phone ran out of memory while locking or opening. Close other apps and tabs, then try again.",
+  "stats.title": "Moshi in numbers",
+  "stats.lead": "Each week Moshi counts three things and nothing else: messages posted, messages collected, and messages that expired unread. It does not count people, and it keeps no addresses, times or anything else about anyone.",
+  "stats.rounding": "Numbers are rounded to the nearest 10. Fewer than 10 is shown as “fewer than 10”. A decoy counts as a message of its own.",
+  "stats.week": "Week of",
+  "stats.sent": "Posted",
+  "stats.collected": "Collected",
+  "stats.expired": "Expired unread",
+  "stats.few": "fewer than 10",
+  "stats.empty": "No messages have been counted yet.",
+  "stats.error": "The numbers could not be loaded. Please try again later.",
+  "stats.back": "Back to Moshi"
 }

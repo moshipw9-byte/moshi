@@ -6,11 +6,13 @@
 import { DurableObject } from "cloudflare:workers";
 // Only the default handler and the Durable Object class may be exported from this module:
 // the Workers runtime refuses to start if the entry module exports anything else.
-import { LOCK_MS, SECURITY_HEADERS, TTLS, wrapKeysFromEnv } from "./shared.ts";
+import { LOCK_MS, SECURITY_HEADERS, STATS_WEEKS, TTLS, isoWeek, roundCount, wrapKeysFromEnv, type StatField } from "./shared.ts";
 
 export interface Env {
   ASSETS: Fetcher;
   SLOTS: DurableObjectNamespace<Slot>;
+  /** One object holding weekly totals only (DECISIONS.md D-056). */
+  STATS: DurableObjectNamespace<Stats>;
   BLOBS: R2Bucket;
   /** Slot GET and slot creation POST, shared (DECISIONS.md D-021). */
   SLOT_LIMIT: RateLimit;
@@ -193,7 +195,7 @@ export default {
     if (req.method !== "GET" && req.method !== "HEAD") return withHeaders(empty(405), { api: false });
 
     // All screens live at "/". Anything else that is not a hashed asset is a plain 404.
-    const assetPath = path === "/" ? "/index.html" : path;
+    const assetPath = path === "/" ? "/index.html" : path === "/stats" ? "/stats.html" : path;
     const res = await env.ASSETS.fetch(new Request(new URL(assetPath, url.origin), { method: req.method }));
     if (path === "/" || path === "/index.html") return withHeaders(res, { api: false });
     if (res.ok && /^\/assets\/[^/]+\.[0-9a-f]{8,}\.[a-z0-9]+$/i.test(path)) {
@@ -208,6 +210,21 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
 
   const slotMatch = /^\/v1\/slots\/([A-Za-z0-9_-]{43})(\/burn|\/kill)?$/.exec(path);
   if (slotMatch) return slotRoute(req, env, slotMatch[1]!, slotMatch[2]);
+
+  if (path === "/v1/stats" && req.method === "GET") {
+    const { success } = await env.POST_LIMIT.limit({ key: clientKey(req) });
+    if (!success) return tooMany();
+    const weeks = await env.STATS.get(env.STATS.idFromName("stats")).report();
+    return json(200, {
+      rounded_to: 10,
+      weeks: weeks.map((w) => ({
+        week: w.week,
+        sent: roundCount(w.sent),
+        collected: roundCount(w.collected),
+        expired: roundCount(w.expired),
+      })),
+    });
+  }
 
   if (path === "/v1/blobs" && req.method === "POST") {
     const { success } = await env.POST_LIMIT.limit({ key: clientKey(req) });
@@ -392,6 +409,7 @@ export class Slot extends DurableObject<Env> {
       expires,
     );
     await this.ctx.storage.setAlarm(expires);
+    await count(this.env, "sent");
     return true;
   }
 
@@ -401,6 +419,7 @@ export class Slot extends DurableObject<Env> {
     if (!r) return null;
     const now = Date.now();
     if (now >= r.expires_at) {
+      if (r.opened_at === null) await count(this.env, "expired");
       await this.destroy();
       return null;
     }
@@ -416,6 +435,7 @@ export class Slot extends DurableObject<Env> {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(r.iv) }, key, r.wrapped);
     this.sql.exec("UPDATE slot SET opened_at = ? WHERE id = 1", now);
     await this.ctx.storage.setAlarm(Math.min(r.expires_at, now + LOCK_MS));
+    await count(this.env, "collected");
     return new TextDecoder().decode(plain);
   }
 
@@ -437,6 +457,7 @@ export class Slot extends DurableObject<Env> {
     }
     const now = Date.now();
     const due = r.opened_at !== null ? Math.min(r.expires_at, r.opened_at + LOCK_MS) : r.expires_at;
+    if (now >= due && r.opened_at === null) await count(this.env, "expired");
     if (now >= due) await this.destroy();
     else await this.ctx.storage.setAlarm(due);
   }
@@ -451,5 +472,51 @@ export class Slot extends DurableObject<Env> {
     if (this.hasTable()) this.sql.exec("DELETE FROM slot");
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+  }
+}
+
+// ------------------------------------------------------------- weekly totals
+
+/** Add one to this week's total. A failure here must never affect a message. */
+async function count(env: Env, field: StatField): Promise<void> {
+  try {
+    await env.STATS.get(env.STATS.idFromName("stats")).bump(field);
+  } catch {
+    /* counting is best effort */
+  }
+}
+
+/**
+ * Holds three numbers per ISO week and nothing else: messages posted, collected, and expired
+ * unread. No times, addresses, slot ids or anything per person. Weeks older than 52 are deleted.
+ */
+export class Stats extends DurableObject<Env> {
+  private sql: SqlStorage;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS weekly (week TEXT PRIMARY KEY, sent INTEGER NOT NULL DEFAULT 0, collected INTEGER NOT NULL DEFAULT 0, expired INTEGER NOT NULL DEFAULT 0)",
+    );
+  }
+
+  async bump(field: StatField): Promise<void> {
+    if (field !== "sent" && field !== "collected" && field !== "expired") return;
+    const now = Date.now();
+    this.sql.exec(
+      `INSERT INTO weekly (week, ${field}) VALUES (?, 1) ON CONFLICT(week) DO UPDATE SET ${field} = ${field} + 1`,
+      isoWeek(now),
+    );
+    this.sql.exec("DELETE FROM weekly WHERE week < ?", isoWeek(now - STATS_WEEKS * 7 * 86400000));
+  }
+
+  async report(): Promise<{ week: string; sent: number; collected: number; expired: number }[]> {
+    return this.sql
+      .exec<{ week: string; sent: number; collected: number; expired: number }>(
+        "SELECT week, sent, collected, expired FROM weekly ORDER BY week DESC LIMIT ?",
+        STATS_WEEKS,
+      )
+      .toArray();
   }
 }

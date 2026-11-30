@@ -49,7 +49,7 @@ const kdfFile = basename(Object.keys(kdf.metafile.outputs).find((f) => f.endsWit
 // 2. The app, with lazily loaded chunks for the word list, block list and strength estimator.
 const app = await build({
   ...common,
-  entryPoints: { app: "client/src/main.ts" },
+  entryPoints: { app: "client/src/main.ts", stats: "client/src/stats.ts" },
   outdir: ASSETS,
   entryNames: "[name].[hash]",
   chunkNames: "chunk.[hash]",
@@ -77,22 +77,23 @@ const css = await build({
 
 const outputs = { ...app.metafile.outputs, ...css.metafile.outputs, ...kdf.metafile.outputs };
 const appJs = Object.entries(app.metafile.outputs).find(([, o]) => o.entryPoint === "client/src/main.ts")[0];
+const statsJs = Object.entries(app.metafile.outputs).find(([, o]) => o.entryPoint === "client/src/stats.ts")[0];
 const stylesCss = Object.keys(css.metafile.outputs).find((f) => f.endsWith(".css"));
 
 const sri = (file) => "sha384-" + createHash("sha384").update(readFileSync(file)).digest("base64");
 const url = (file) => "/assets/" + basename(file);
 
-let html = readFileSync("client/index.html", "utf8");
-html = html.replace(
-  "<!--STYLES-->",
-  `<link rel="stylesheet" href="${url(stylesCss)}" integrity="${sri(stylesCss)}">`,
-);
-html = html.replace(
-  "<!--SCRIPTS-->",
-  `<script type="module" src="${url(appJs)}" integrity="${sri(appJs)}"></script>`,
-);
-if (/<!--(STYLES|SCRIPTS)-->/.test(html)) throw new Error("placeholder left in index.html");
-writeFileSync(join(OUT, "index.html"), html);
+/** Fill a page template with its stylesheet and script, both with integrity (BRIEF 7.5). */
+function page(template, script, out) {
+  let html = readFileSync(template, "utf8");
+  html = html.replace("<!--STYLES-->", `<link rel="stylesheet" href="${url(stylesCss)}" integrity="${sri(stylesCss)}">`);
+  html = html.replace("<!--SCRIPTS-->", `<script type="module" src="${url(script)}" integrity="${sri(script)}"></script>`);
+  if (/<!--(STYLES|SCRIPTS)-->/.test(html)) throw new Error(`placeholder left in ${template}`);
+  writeFileSync(join(OUT, out), html);
+}
+page("client/index.html", appJs, "index.html");
+// The public weekly totals page (DECISIONS.md D-056).
+page("client/stats.html", statsJs, "stats.html");
 
 // Licences for bundled third-party code and fonts travel with the build.
 for (const dir of ["client/fonts", "client/icons"]) {

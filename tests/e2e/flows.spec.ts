@@ -364,3 +364,25 @@ test("a rate-limited attempt shows the wait message", async ({ browser }) => {
   await expect(p.getByRole("alert")).toContainText("share the same internet connection");
   await ctx.close();
 });
+
+test("the public numbers page shows rounded weekly totals and nothing else", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  watch(ctx);
+  const p = await ctx.newPage();
+  await post(p, "counted");
+  const res = await p.goto("/stats");
+  expect(res!.headers()["cache-control"]).toBe("no-store, no-transform");
+  expect(await p.title()).toBe("Notes");
+  await expect(p.getByRole("heading", { name: "Moshi in numbers" })).toBeVisible();
+  const table = p.locator("#stats-table");
+  await expect(table).toBeVisible();
+  await expect(table.locator("thead th")).toHaveText(["Week of", "Posted", "Collected", "Expired unread"]);
+  // Every figure is either "fewer than 10" or a multiple of 10.
+  const cells = await table.locator("tbody td").allTextContents();
+  expect(cells.length).toBeGreaterThan(0);
+  for (const c of cells) expect(c === "fewer than 10" || /^[\d,]*0$/.test(c)).toBe(true);
+  for (const sel of ["script[src]", 'link[rel="stylesheet"]']) await expect(p.locator(sel).first()).toHaveAttribute("integrity", /^sha384-/);
+  await p.getByRole("button", { name: "Leave now" }).click();
+  await p.waitForURL("https://www.bbc.com/weather**");
+  await ctx.close();
+});

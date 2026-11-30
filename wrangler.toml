@@ -19,9 +19,18 @@ not_found_handling = "none"
 name = "SLOTS"
 class_name = "Slot"
 
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "Stats"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Slot"]
+
+# Weekly totals only (DECISIONS.md D-056).
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Stats"]
 
 [[r2_buckets]]
 binding = "BLOBS"

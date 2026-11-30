@@ -188,6 +188,11 @@ body[data-has-back] .brand { display: none; }
 .file-remove { min-height: 44px; min-width: 44px; padding-inline: 12px; border: 0; background: none; color: var(--warn-text); font: 700 14px/1 var(--font-body); cursor: pointer; text-decoration: underline; }
 .viewer img { max-width: 100%; height: auto; border-radius: 10px; display: block; }
 .viewer pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 400 14px/1.5 var(--font-mono); margin: 0; max-height: 50vh; overflow: auto; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.stats-table th, .stats-table td { text-align: start; padding: 8px 6px; border-bottom: 1px solid #D6E3E6; vertical-align: top; }
+.stats-table thead th { font-size: 13px; color: var(--text-2); }
+.stats-table td { font-variant-numeric: tabular-nums; }
+.stats-page { min-height: auto; }
 .sentence-box {
   background: var(--ground); border-radius: var(--radius-field);
   padding: 12px 14px; font-size: 15px; overflow-wrap: anywhere;

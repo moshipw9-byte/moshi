@@ -8,7 +8,7 @@ describe("worker source rules", () => {
     const exported = [...workerSource.matchAll(/^export\s+(?:default|const|let|var|function|async function|class|interface|type)\s*(\w*)/gm)].map(
       (m) => m[0].replace(/\s+/g, " ").trim(),
     );
-    expect(exported.sort()).toEqual(["export class Slot", "export default", "export interface Env"].sort());
+    expect(exported.sort()).toEqual(["export class Slot", "export class Stats", "export default", "export interface Env"].sort());
   });
 
   it("never logs (BRIEF 7.3)", () => {

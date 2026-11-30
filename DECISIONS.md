@@ -244,3 +244,18 @@ Button labels now sit in a `[data-label]` span, so busy states change the words 
 - A collection of the decoy sends one extra request (`kill`) compared with an ordinary collection. A network observer sees only encrypted traffic; the operator sees a kill request on some other slot and cannot link the two slots.
 - When the real message is larger than 4 KiB of plaintext (long text or many files), the two envelopes fall into different padding buckets. Anyone who could link the two slots could then tell which is the larger one; nobody can link them.
 - Someone who forces a person to type a sentence, and later learns that a decoy exists, may demand the second sentence too. The decoy protects against a single forced opening, not against long coercion. The Safety screen should say this when the safety texts are reviewed.
+
+## Usage numbers (owner request, 2026-11-30)
+
+**D-056: Weekly totals, published at `/stats`.** The owner asked to know how many people use Moshi. This deliberately changes brief 16 ("analytics of any kind"), in the narrowest form that answers the question:
+- **One Durable Object, `Stats`,** holds one row per ISO week: posted, collected, and expired unread. There are no timestamps, addresses, slot ids or user agents, and nothing per person.
+- **When slots report.** A slot calls it after a successful store (posted), after the first collection (collected), and when it is destroyed at expiry without ever being opened (expired). Burned and killed slots are not counted as expired.
+- **Counting is best effort.** A failure to count never affects a message.
+- **Rows older than 52 weeks are deleted.**
+- **`GET /v1/stats` publishes rounded figures only.** Each number is rounded to the nearest 10, and anything below 10 becomes `null`, shown as "fewer than 10", so that early, tiny numbers say little about activity. It shares the 60-a-minute limit.
+- **The page `/stats`** uses the same styles, translations, neutral title, Leave now and integrity rules as the main page. It is a second page, so it sits outside brief 10's "one page at `/`". It is checked after every deployment like the main page.
+- **Decoys count as messages of their own**, because the server cannot tell them apart (D-020). A message sent with a decoy counts 2 posted and 1 collected, and the page says so.
+- **Why public:** Moshi has no accounts, so a private page would need a password system of its own. Publishing the numbers fits the public-good promise. Making the page private later means adding a secret to the Worker and checking it on `/v1/stats`.
+- **What visitor counts exist:** Cloudflare's own server-side traffic counts (unique visitors, requests, countries) remain the source for visits. They add nothing to the page. Cloudflare Web Analytics, which injects a script, stays switched off.
+
+`docs/TRANSPARENCY.md` now lists the weekly totals as something our code keeps.

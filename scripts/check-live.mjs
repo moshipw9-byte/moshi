@@ -16,7 +16,10 @@ if (!/^https:\/\//.test(site)) {
 const UA = "Mozilla/5.0 (Linux; Android 13; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-const files = [["/", join("dist/client", "index.html")]];
+const files = [
+  ["/", join("dist/client", "index.html")],
+  ["/stats", join("dist/client", "stats.html")],
+];
 for (const f of readdirSync("dist/client/assets")) files.push([`/assets/${f}`, join("dist/client/assets", f)]);
 
 async function once() {
@@ -26,12 +29,12 @@ async function once() {
     const body = Buffer.from(await res.arrayBuffer());
     if (res.status !== 200) problems.push(`${path}: HTTP ${res.status}`);
     else if (sha(body) !== sha(readFileSync(local))) problems.push(`${path}: served bytes differ from the build`);
-    if (path === "/") {
+    if (path === "/" || path === "/stats") {
       const html = body.toString("utf8");
       const foreign = [...html.matchAll(/<(?:script|link)[^>]+(?:src|href)="(https?:)?\/\/[^"]+"/g)].map((m) => m[0]);
-      for (const f of foreign) problems.push(`/: third-party reference ${f.slice(0, 120)}`);
+      for (const f of foreign) problems.push(`${path}: third-party reference ${f.slice(0, 120)}`);
       const cc = res.headers.get("cache-control");
-      if (cc !== "no-store, no-transform") problems.push(`/: Cache-Control is ${cc}`);
+      if (cc !== "no-store, no-transform") problems.push(`${path}: Cache-Control is ${cc}`);
     }
   }
   return problems;

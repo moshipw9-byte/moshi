@@ -38,3 +38,24 @@ export function wrapKeysFromEnv(env: Env): WrapKeys {
   return { current: kids[kids.length - 1]!, keys };
 }
 
+
+// ------------------------------------------------------------- weekly totals (DECISIONS.md D-056)
+
+export type StatField = "sent" | "collected" | "expired";
+export const STATS_WEEKS = 52;
+
+/** ISO 8601 week of a UTC timestamp, as "YYYY-Www" (sorts correctly as text). */
+export function isoWeek(ms: number): string {
+  const d = new Date(ms);
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayNum = t.getUTCDay() || 7; // Monday = 1 ... Sunday = 7
+  t.setUTCDate(t.getUTCDate() + 4 - dayNum); // the Thursday of this week decides the year
+  const yearStart = Date.UTC(t.getUTCFullYear(), 0, 1);
+  const week = Math.ceil(((t.getTime() - yearStart) / 86400000 + 1) / 7);
+  return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+/** Public figures: below 10 becomes null ("fewer than 10"); everything else is rounded to the nearest 10. */
+export function roundCount(n: number): number | null {
+  return n < 10 ? null : Math.round(n / 10) * 10;
+}

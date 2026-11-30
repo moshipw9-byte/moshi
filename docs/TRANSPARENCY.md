@@ -13,13 +13,15 @@ For each waiting message, the server keeps:
 
 When a message is collected, when its time runs out, or ten minutes after it is first opened, all of this is deleted, together with the files.
 
+Separately, the server keeps three numbers for each week: how many messages were posted, how many were collected, and how many expired unread. It keeps nothing else about them: no times, no addresses, and nothing that links a number to a message or a person. Weeks older than one year are deleted. Anyone can see these numbers, rounded to the nearest 10, at `/stats`.
+
 Our code keeps nothing else. In particular, it keeps:
 
 - no IP addresses;
 - no accounts, names, email addresses or phone numbers;
 - no cookies;
 - no logs of requests;
-- no analytics.
+- no analytics about visitors (only the three weekly totals above).
 
 ## What Cloudflare can see
 
