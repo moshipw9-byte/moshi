@@ -200,7 +200,8 @@ export default {
     const assetPath = path === "/" ? "/index.html" : path === "/stats" ? "/stats.html" : path;
     const res = await env.ASSETS.fetch(new Request(new URL(assetPath, url.origin), { method: req.method }));
     if (path === "/" || path === "/index.html") return withHeaders(res, { api: false });
-    if (res.ok && /^\/assets\/[^/]+\.[0-9a-f]{8,}\.[a-z0-9]+$/i.test(path)) {
+    // esbuild names files with an 8-character base32 hash, e.g. app.Q7TOSYYO.js (DECISIONS.md D-060).
+    if (res.ok && /^\/assets\/[^/]+\.[A-Z0-9]{8}\.[a-z0-9]+$/.test(path)) {
       return withHeaders(res, { api: false, cache: "public, max-age=31536000, immutable, no-transform" });
     }
     return withHeaders(res, { api: false });
@@ -405,7 +406,7 @@ export class Slot extends DurableObject<Env> {
       expires,
     );
     await this.ctx.storage.setAlarm(expires);
-    await count(this.env, "sent");
+    this.ctx.waitUntil(count(this.env, "sent"));
     return true;
   }
 
@@ -415,7 +416,7 @@ export class Slot extends DurableObject<Env> {
     if (!r) return null;
     const now = Date.now();
     if (now >= r.expires_at) {
-      if (r.opened_at === null) await count(this.env, "expired");
+      if (r.opened_at === null) this.ctx.waitUntil(count(this.env, "expired"));
       await this.destroy();
       return null;
     }
@@ -431,7 +432,7 @@ export class Slot extends DurableObject<Env> {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(r.iv) }, key, r.wrapped);
     this.sql.exec("UPDATE slot SET opened_at = ? WHERE id = 1", now);
     await this.ctx.storage.setAlarm(Math.min(r.expires_at, now + LOCK_MS));
-    await count(this.env, "collected");
+    this.ctx.waitUntil(count(this.env, "collected"));
     return new TextDecoder().decode(plain);
   }
 
@@ -453,7 +454,7 @@ export class Slot extends DurableObject<Env> {
     }
     const now = Date.now();
     const due = r.opened_at !== null ? Math.min(r.expires_at, r.opened_at + LOCK_MS) : r.expires_at;
-    if (now >= due && r.opened_at === null) await count(this.env, "expired");
+    if (now >= due && r.opened_at === null) this.ctx.waitUntil(count(this.env, "expired"));
     if (now >= due) await this.destroy();
     else await this.ctx.storage.setAlarm(due);
   }

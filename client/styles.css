@@ -193,6 +193,7 @@ body[data-has-back] .brand { display: none; }
 .stats-table thead th { font-size: 13px; color: var(--text-2); }
 .stats-table td { font-variant-numeric: tabular-nums; }
 .stats-page { min-height: auto; }
+.check-list { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 4px; }
 .sentence-box {
   background: var(--ground); border-radius: var(--radius-field);
   padding: 12px 14px; font-size: 15px; overflow-wrap: anywhere;

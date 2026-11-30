@@ -208,9 +208,18 @@ test("a wrong sentence shows the same screen as an empty slot", async ({ browser
   const ctx = await newContext(browser);
   const p = await ctx.newPage();
   const sentence = await post(p, "hello there");
-  await collect(p, sentence + " extra");
-  await expect(p.getByRole("heading", { name: "No message is waiting under that sentence" })).toBeVisible();
-  await expect(p.getByLabel("The sentence", { exact: true })).toHaveValue("");
+  // An extra word on a suggested sentence is questioned first; pressing Open again tries it as it is.
+  await p.goto("/");
+  await p.getByRole("button", { name: "Collect a message" }).click();
+  await p.getByLabel("The sentence", { exact: true }).fill(sentence + " extra");
+  await p.getByRole("button", { name: "Open the message" }).click();
+  await expect(p.getByRole("heading", { name: "Check these words" })).toBeVisible();
+  await expect(p.locator("#collect-check-list")).toContainText("You typed 8 words.");
+  await p.getByRole("button", { name: "Open the message" }).click();
+  await expect(p.getByRole("heading", { name: "No message is waiting under that sentence" })).toBeVisible({ timeout: 60_000 });
+  // The typed text stays, so it can be compared with what the sender said.
+  await p.getByRole("button", { name: "Try again" }).click();
+  await expect(p.getByLabel("The sentence", { exact: true })).toHaveValue(sentence + " extra");
   await ctx.close();
 });
 

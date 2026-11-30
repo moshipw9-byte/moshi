@@ -25,10 +25,10 @@ describe("weekly totals", () => {
   it("counts a posted and a collected message, once each", async () => {
     const before = await totals();
     const { fx } = await postSlot();
-    expect(await totals()).toEqual({ ...before, sent: before.sent + 1 });
+    await expect.poll(totals).toEqual({ ...before, sent: before.sent + 1 });
     await call(`/v1/slots/${fx.locator}`);
     await call(`/v1/slots/${fx.locator}`); // a second GET is a 404 and counts nothing
-    expect(await totals()).toEqual({ ...before, sent: before.sent + 1, collected: before.collected + 1 });
+    await expect.poll(totals).toEqual({ ...before, sent: before.sent + 1, collected: before.collected + 1 });
   });
 
   it("counts a message that expires unread, but not one that was burned or killed", async () => {
@@ -40,9 +40,7 @@ describe("weekly totals", () => {
     vi.useFakeTimers({ now: t0 + 601_000, toFake: ["Date"] });
     expect(await runDurableObjectAlarm(await slotStub(a.fx.locator))).toBe(true);
     vi.useRealTimers();
-    const after = await totals();
-    expect(after.sent).toBe(before.sent + 2);
-    expect(after.expired).toBe(before.expired + 1);
+    await expect.poll(totals).toEqual({ ...before, sent: before.sent + 2, expired: before.expired + 1 });
   });
 
   it("stores only week labels and three numbers", async () => {
@@ -72,6 +70,7 @@ describe("weekly totals", () => {
   it("gives the owner the exact weekly figures with the key", async () => {
     const before = await totals();
     await postSlot();
+    await expect.poll(async () => (await totals()).sent).toBe(before.sent + 1);
     const r = await call("/v1/stats", { headers: { Authorization: `Bearer ${env.STATS_KEY}` } });
     expect(r.status).toBe(200);
     const body = (await r.json()) as { weeks: { week: string; sent: number; collected: number; expired: number }[] };

@@ -277,3 +277,20 @@ Button labels now sit in a `[data-label]` span, so busy states change the words 
 - A browser test loads the page, makes every `/assets/` request return 404, and then sends and opens a message.
 
 **D-059: The collect screen's own error text.** The generic error said "Nothing was sent", which is wrong when opening a message. Collection failures now say "The message could not be opened on this phone. Nothing was destroyed. Please try again."
+
+**Correction to D-058.** The deploy logs show that the Argon2id worker file kept the same name (`kdf.6FRFFMHO.js`) in every release on 2026-11-29. Pages left open therefore did not lose it. Only the word-list chunk changed name (at 20:31), which broke sentence suggestion on the sender's side. The D-058 changes stand as prevention, but they were not the main cause of the failed deliveries. An earlier comparison had built the old release in a different folder, which changes esbuild's file names, and so wrongly suggested otherwise.
+
+**D-060: Hashed assets are cached again.** The immutable-cache rule expected hexadecimal hashes. esbuild uses 8-character base32 (for example `app.Q7TOSYYO.js`), so every asset was served `no-store` and phones downloaded everything on every visit. The rule now matches `[A-Z0-9]{8}`, and an API test checks the header.
+
+**D-061: Sending survives a lost answer.** Two changes:
+- **Counting no longer sits in the reply's path.** Weekly counting runs through `ctx.waitUntil`, after the response, so it can no longer delay or fail a store or a collection.
+- **The client retries a slot `POST` after a network failure or a 5xx**, up to three tries. If a retry finds the slot occupied, the first attempt was in fact stored and its answer was lost, so that counts as success. Blob uploads are retried the same way; a lost upload only leaves an unlisted chunk, which the 31-day rule deletes.
+
+A browser test drops the first answer and checks that the message is delivered.
+
+**D-062: Typing mistakes are caught on the phone before any attempt.** Suggested sentences are 7 words from the EFF list, so the collect screen can check what was typed:
+- **Stray punctuation is cleaned.** When all 7 words are list words once stray punctuation is removed, the cleaned form is tried first. This covers a full stop from a double space, a final full stop, commas and curly quotes. If that finds nothing, exactly what was typed is tried. A miss opens and destroys nothing.
+- **Suspect words are questioned.** When most words are list words but some are not, or the count is not 7, the page lists them, with the closest list word ("Did you mean ‘freckled’?"), and makes no attempt. Pressing Open again tries the text exactly as typed.
+- **Sentences the person chose are left alone.** These are sentences where fewer than 4 words are list words.
+- **The typed text now stays in the field after a miss**, so it can be compared with what the sender said. Leave now, Done and Close and forget still clear it.
+- **No change to the protocol.** The normalisation rule (6.1) is unchanged for sentences the person types themselves.

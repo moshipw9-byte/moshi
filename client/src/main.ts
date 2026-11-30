@@ -22,7 +22,7 @@ import * as api from "./api.ts";
 import * as files from "./files.ts";
 import * as i18n from "./i18n.ts";
 import { KdfError, keysFromSentence, wasmAvailable } from "./kdf.ts";
-import { UpdatedError, check, generateSentence, type Verdict } from "./sentence.ts";
+import { UpdatedError, check, checkTyped, generateSentence, type Verdict } from "./sentence.ts";
 
 declare const __API_ORIGIN__: string;
 declare const __ONION__: string;
@@ -71,6 +71,8 @@ let preparing = 0;
 /** The last generated sentence on each sentence screen, to tell generated from typed. */
 const generated: Record<Which, string> = { post: "", reply: "", decoy: "" };
 let lastDecoySentence = "";
+/** The collect text that has already been questioned once; pressing Open again tries it as it is. */
+let checkedText = "";
 let lastSentSentence = "";
 let session: Session | null = null;
 let busy = false;
@@ -208,6 +210,8 @@ function forgetEverything(): void {
   generated.decoy = "";
   lastSentSentence = "";
   lastDecoySentence = "";
+  checkedText = "";
+  $("collect-check").hidden = true;
   $("decoy-status").hidden = true;
   $("decoy-link").hidden = false;
   document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("textarea, input[type=text]").forEach((f) => {
@@ -490,18 +494,53 @@ async function onOpen(): Promise<void> {
     return;
   }
   const sentence = field.value;
+  // Look for typing mistakes before any attempt (DECISIONS.md D-062). A second press with the
+  // same text means "try it as it is".
+  const typed = checkTyped(sentence);
+  const listEl = $("collect-check-list");
+  if ((typed.suspects.length || typed.count) && checkedText !== sentence) {
+    checkedText = sentence;
+    listEl.replaceChildren(
+      ...[
+        ...typed.suspects.map((s) =>
+          s.suggestion
+            ? i18n.t("collect.check_suggest", { word: s.word, suggestion: s.suggestion })
+            : i18n.t("collect.check_word", { word: s.word }),
+        ),
+        ...(typed.count ? [i18n.t("collect.check_count", { count: typed.count })] : []),
+      ].map((t) => {
+        const li = document.createElement("li");
+        li.textContent = t;
+        return li;
+      }),
+    );
+    $("collect-check").hidden = false;
+    field.focus();
+    return;
+  }
+  $("collect-check").hidden = true;
+  listEl.replaceChildren();
+  // Try the cleaned form first (stray full stops and quotes removed); if it differs from what was
+  // typed and finds nothing, try exactly what was typed. A miss opens and destroys nothing.
+  const candidates = typed.cleaned && typed.cleaned !== normaliseSentence(sentence) ? [typed.cleaned, sentence] : [sentence];
   setBusy(button, true, "collect.open", "collect.working");
   let keys: SlotKeys | undefined;
   let keep = false;
   try {
-    keys = await keysFromSentence(sentence);
-    const locator = b64uEncode(keys.locator);
-    const res = await api.getSlot(locator);
+    let res: api.Result<string> = { ok: false, error: "not_found" };
+    let locator = "";
+    for (const candidate of candidates) {
+      wipeKeys(keys);
+      keys = await keysFromSentence(candidate);
+      locator = b64uEncode(keys.locator);
+      res = await api.getSlot(locator);
+      if (res.ok || res.error !== "not_found") break;
+    }
+    if (!keys) return;
     if (!res.ok) {
-      if (res.error === "not_found") {
-        field.value = "";
-        show("nothing");
-      } else setError("collect-error", res.error === "server" ? i18n.t("error.collect_failed") : errorText(res.error));
+      // The typed sentence stays in the field, so the person can compare it with what they were told.
+      if (res.error === "not_found") show("nothing");
+      else setError("collect-error", res.error === "server" ? i18n.t("error.collect_failed") : errorText(res.error));
       return;
     }
     let message: Plaintext;
@@ -513,7 +552,6 @@ async function onOpen(): Promise<void> {
       wipe(opened.plaintext);
     } catch {
       // Not decryptable with this sentence: show the same screen as every other failure.
-      field.value = "";
       show("nothing");
       return;
     } finally {

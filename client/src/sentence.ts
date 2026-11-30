@@ -151,3 +151,70 @@ async function checkInner(sentence: string, opts: { generated: boolean; english:
   }
   return { ok: true, level: 4, reason: "strong", count };
 }
+
+// ------------------------------------------------- checking a typed sentence (DECISIONS.md D-062)
+
+let effSet: Set<string> | undefined;
+function eff(): Set<string> {
+  effSet ??= new Set(wordlistEn);
+  return effSet;
+}
+
+function distance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      rowMin = Math.min(rowMin, cur[j]!);
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** The closest word in Moshi's word list, at most two letters away. */
+export function closestWord(w: string): string | undefined {
+  let best: string | undefined;
+  let bestD = 3;
+  for (const cand of wordlistEn) {
+    const d = distance(w, cand, 2);
+    if (d < bestD) {
+      bestD = d;
+      best = cand;
+      if (d === 1) break;
+    }
+  }
+  return best;
+}
+
+export interface TypedCheck {
+  /** The sentence with stray punctuation removed, when every word is one of Moshi's words. */
+  cleaned?: string;
+  /** Words that look like mistakes in a Moshi-suggested sentence. */
+  suspects: { word: string; suggestion?: string }[];
+  /** Set when the sentence looks like a suggested one but does not have seven words. */
+  count?: number;
+}
+
+/**
+ * Suggested sentences are seven words from the EFF list. Keyboards add full stops, curl
+ * apostrophes and "correct" rare words. When the typed words look like a suggested sentence,
+ * clean or question them before any attempt is made. Nothing leaves the phone.
+ */
+export function checkTyped(input: string): TypedCheck {
+  const list = eff();
+  const words = normaliseSentence(input)
+    .split(" ")
+    .map((w) => w.replace(/[^\p{L}\p{N}-]/gu, "").replace(/^-+|-+$/g, ""))
+    .filter(Boolean);
+  const known = words.filter((w) => list.has(w)).length;
+  if (words.length === GENERATED_WORDS && known === GENERATED_WORDS) return { cleaned: words.join(" "), suspects: [] };
+  // Not a suggested sentence at all (the person chose their own): leave it alone.
+  if (known < 4 || known < words.length - 2) return { suspects: [] };
+  const suspects = words.filter((w) => !list.has(w)).map((word) => ({ word, suggestion: closestWord(word) }));
+  return { suspects, count: words.length !== GENERATED_WORDS ? words.length : undefined };
+}

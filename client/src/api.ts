@@ -41,9 +41,25 @@ export interface SlotPost {
   blobs: string[];
 }
 
+/**
+ * Store a slot. A dropped connection or a server error is retried. If a retry then finds the
+ * slot occupied, the first attempt did arrive (the server stored it, but the answer was lost),
+ * so that counts as success (DECISIONS.md D-061).
+ */
 export async function postSlot(locator: string, body: SlotPost): Promise<Result<null>> {
-  const res = await request(`/v1/slots/${locator}`, json(body));
-  return res?.status === 201 ? { ok: true, value: null } : { ok: false, error: failure(res) };
+  let retried = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await request(`/v1/slots/${locator}`, json(body));
+    if (res?.status === 201) return { ok: true, value: null };
+    if (res?.status === 409 && retried) return { ok: true, value: null };
+    const error = failure(res);
+    if (error !== "network" && error !== "server") return { ok: false, error };
+    if (attempt < 2) {
+      retried = true;
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    } else return { ok: false, error };
+  }
+  return { ok: false, error: "server" };
 }
 
 export async function getSlot(locator: string): Promise<Result<string>> {
@@ -73,11 +89,17 @@ export const burnSlot = (locator: string, burn: string) => destroy(`/v1/slots/${
 export const killSlot = (locator: string, kill: string) => destroy(`/v1/slots/${locator}/kill`, { kill });
 
 export async function postBlob(chunk: Uint8Array): Promise<Result<string>> {
-  const res = await request("/v1/blobs", {
-    method: "POST",
-    headers: { "Content-Type": "application/octet-stream" },
-    body: chunk as BodyInit,
-  });
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await request("/v1/blobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: chunk as BodyInit,
+    });
+    // A failed upload leaves at most an unlisted chunk, which the 31-day storage rule deletes.
+    if (res && (res.status === 201 || (res.status < 500 && res.status !== 0))) break;
+    await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+  }
   if (res?.status === 201) {
     try {
       const body = (await res.json()) as { blob?: unknown };

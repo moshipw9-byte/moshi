@@ -395,6 +395,17 @@ describe("headers", () => {
     expect(page.headers.get("access-control-allow-origin")).toBeNull();
   });
 
+  it("caches hashed assets as immutable, and only those", async () => {
+    const html = await (await call("/")).text();
+    const asset = /\/assets\/app\.[A-Z0-9]{8}\.js/.exec(html)?.[0];
+    if (asset) {
+      const r = await call(asset);
+      expect(r.headers.get("cache-control")).toBe("public, max-age=31536000, immutable, no-transform");
+    }
+    const r2 = await call("/assets/LICENSE-figtree.txt");
+    expect(r2.headers.get("cache-control")).toBe("no-store, no-transform");
+  });
+
   it("never caches index.html", async () => {
     const r = await call("/");
     expect(r.status).toBe(200);
