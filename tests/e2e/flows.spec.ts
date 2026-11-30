@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect, type Page, type BrowserContext, type Request } from "@playwright/test";
 import * as m from "../../crypto/index.ts";
 
@@ -365,24 +366,32 @@ test("a rate-limited attempt shows the wait message", async ({ browser }) => {
   await ctx.close();
 });
 
-test("the public numbers page shows rounded weekly totals and nothing else", async ({ browser }) => {
+test("the numbers page is private: nothing without the key, exact totals with it", async ({ browser }) => {
+  const key = /STATS_KEY=(.+)/.exec(readFileSync(".dev.vars.e2e", "utf8"))![1]!.trim();
   const ctx = await newContext(browser);
-  watch(ctx);
+  const w = watch(ctx);
   const p = await ctx.newPage();
   await post(p, "counted");
   const res = await p.goto("/stats");
   expect(res!.headers()["cache-control"]).toBe("no-store, no-transform");
   expect(await p.title()).toBe("Notes");
   await expect(p.getByRole("heading", { name: "Moshi in numbers" })).toBeVisible();
+  await expect(p.locator("#stats-table")).toBeHidden();
+  // A wrong key shows nothing.
+  await p.getByLabel("Access key").fill("not-the-key-not-the-key-not-the-key-xx");
+  await p.getByRole("button", { name: "Show the numbers" }).click();
+  await expect(p.getByRole("alert")).toHaveText("Nothing was found for that key.");
+  await expect(p.locator("#stats-table")).toBeHidden();
+  // The right key shows exact numbers, and the field is emptied.
+  await p.getByLabel("Access key").fill(key);
+  await p.getByRole("button", { name: "Show the numbers" }).click();
   const table = p.locator("#stats-table");
   await expect(table).toBeVisible();
+  await expect(p.getByLabel("Access key")).toHaveValue("");
   await expect(table.locator("thead th")).toHaveText(["Week of", "Posted", "Collected", "Expired unread"]);
-  // Every figure is either "fewer than 10" or a multiple of 10.
-  const cells = await table.locator("tbody td").allTextContents();
-  expect(cells.length).toBeGreaterThan(0);
-  for (const c of cells) expect(c === "fewer than 10" || /^[\d,]*0$/.test(c)).toBe(true);
-  for (const sel of ["script[src]", 'link[rel="stylesheet"]']) await expect(p.locator(sel).first()).toHaveAttribute("integrity", /^sha384-/);
-  await p.getByRole("button", { name: "Leave now" }).click();
-  await p.waitForURL("https://www.bbc.com/weather**");
+  const posted = Number((await table.locator("tbody tr").first().locator("td").first().textContent())!.replace(/,/g, ""));
+  expect(posted).toBeGreaterThanOrEqual(1);
+  // The key never appears in an address.
+  for (const r of w.requests) expect(r.url()).not.toContain(key);
   await ctx.close();
 });

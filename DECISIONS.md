@@ -259,3 +259,11 @@ Button labels now sit in a `[data-label]` span, so busy states change the words 
 - **What visitor counts exist:** Cloudflare's own server-side traffic counts (unique visitors, requests, countries) remain the source for visits. They add nothing to the page. Cloudflare Web Analytics, which injects a script, stays switched off.
 
 `docs/TRANSPARENCY.md` now lists the weekly totals as something our code keeps.
+
+**D-057: The numbers are private (owner decision, 2026-11-30).** This replaces the "public" part of D-056.
+- `GET /v1/stats` needs `Authorization: Bearer <STATS_KEY>`. The key is a Worker secret of at least 32 characters, created by the owner in a password manager and added in the Cloudflare dashboard, so that it never passes through this project's tooling or chat.
+- Comparison is constant-time: both values are hashed with SHA-256, then the digests are compared byte by byte.
+- A missing or wrong key gets the uniform `404`, byte-for-byte the same as an unknown path, so the endpoint does not reveal that it exists. It shares the 60-a-minute limit.
+- With the key, figures are exact; the rounding of D-056 is removed, because only the owner sees them.
+- The `/stats` page asks for the key, sends it only in the header, empties the field at once, and hides the table when the page is hidden.
+- If `STATS_KEY` is not set, nobody can see the numbers. Counting continues regardless.

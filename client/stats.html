@@ -56,13 +56,19 @@
       <section>
         <div class="heading"><svg aria-hidden="true" focusable="false" class="tuft"><use href="#tuft"/></svg><h1 data-i18n="stats.title"></h1></div>
         <p data-i18n="stats.lead"></p>
-        <div class="panel">
+        <div class="field-group">
+          <label for="stats-key" data-i18n="stats.key_label"></label>
+          <input type="password" id="stats-key" class="field select notranslate" translate="no" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <button type="button" class="btn primary" id="stats-show"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-key-round"/></svg><span data-label data-i18n="stats.show"></span></button>
+        <p class="error" id="stats-error" role="alert"></p>
+        <div class="panel" id="stats-panel" hidden>
           <table class="stats-table" id="stats-table" hidden>
             <thead><tr><th scope="col" data-i18n="stats.week"></th><th scope="col" data-i18n="stats.sent"></th><th scope="col" data-i18n="stats.collected"></th><th scope="col" data-i18n="stats.expired"></th></tr></thead>
             <tbody id="stats-body"></tbody>
           </table>
           <p id="stats-status" role="status"></p>
-          <p class="small muted" data-i18n="stats.rounding"></p>
+          <p class="small muted" data-i18n="stats.note"></p>
         </div>
         <p><a class="link strong" href="/" data-i18n="stats.back"></a></p>
       </section>

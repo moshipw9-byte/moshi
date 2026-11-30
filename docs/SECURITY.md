@@ -28,6 +28,17 @@ The Worker treats the `WRAP_KEY_` secret with the latest date as the current key
 - Nobody, including the operator, ever reads a secret's value. Cloudflare does not show secret values once they are set, and Moshi's procedures never need them.
 - Secrets never appear in the repository, in `wrangler.toml`, in `.dev.vars` or in CI logs.
 
+## The private numbers page
+
+`/stats` shows the weekly totals (D-056) only to someone who has `STATS_KEY`. Without the key, `/v1/stats` answers exactly like an unknown address.
+
+- The owner creates the key in their own password manager: a random password of at least 32 characters, stored only there.
+- The owner adds it in the Cloudflare dashboard: Workers & Pages → moshi → Settings → Variables and Secrets → Add → type **Secret**, name `STATS_KEY`.
+- To change the key, add a new value under the same name. The old key stops working at once.
+- To withdraw all access, delete the secret.
+
+The key is sent only in a request header, never in an address. The page empties the field as soon as the key has been used.
+
 ## Wrap key rotation, step by step
 
 You need `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set in your terminal.

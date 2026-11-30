@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { env } from "cloudflare:workers";
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { b64u, call, postSlot } from "./helpers";
-import { isoWeek, roundCount } from "../../worker/shared.ts";
+import { isoWeek } from "../../worker/shared.ts";
 
 afterEach(() => vi.useRealTimers());
 
@@ -55,21 +55,29 @@ describe("weekly totals", () => {
     expect(cols.map((c: any) => c.name)).toEqual(["week", "sent", "collected", "expired"]);
   });
 
-  it("publishes rounded figures, hiding anything below 10", async () => {
-    expect(roundCount(0)).toBeNull();
-    expect(roundCount(9)).toBeNull();
-    expect(roundCount(10)).toBe(10);
-    expect(roundCount(14)).toBe(10);
-    expect(roundCount(15)).toBe(20);
-    expect(roundCount(412)).toBe(410);
-    const r = await call("/v1/stats");
-    expect(r.status).toBe(200);
-    const body = (await r.json()) as { rounded_to: number; weeks: { week: string; sent: number | null }[] };
-    expect(body.rounded_to).toBe(10);
-    for (const w of body.weeks) {
-      expect(w.week).toMatch(/^\d{4}-W\d{2}$/);
-      for (const v of [w.sent]) expect(v === null || v % 10 === 0).toBe(true);
+  it("is private: without the owner's key it answers exactly like an unknown path", async () => {
+    await postSlot();
+    const snap = async (r: Response) => ({
+      status: r.status,
+      body: await r.text(),
+      headers: [...r.headers].filter(([k]) => k !== "date").sort(),
+    });
+    const unknown = await snap(await call("/v1/no-such-thing"));
+    for (const auth of [undefined, "Bearer wrong-key-wrong-key-wrong-key-wrong-key", "test-stats-key-test-stats-key-test-stats-key", "Bearer "]) {
+      const r = await call("/v1/stats", auth ? { headers: { Authorization: auth } } : {});
+      expect(await snap(r)).toEqual(unknown);
     }
+  });
+
+  it("gives the owner the exact weekly figures with the key", async () => {
+    const before = await totals();
+    await postSlot();
+    const r = await call("/v1/stats", { headers: { Authorization: `Bearer ${env.STATS_KEY}` } });
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { weeks: { week: string; sent: number; collected: number; expired: number }[] };
+    const w = body.weeks.find((x) => x.week === isoWeek(Date.now()))!;
+    expect(w.sent).toBe(before.sent + 1);
+    expect(Object.keys(w).sort()).toEqual(["collected", "expired", "sent", "week"]);
   });
 
   it("names ISO weeks correctly", () => {

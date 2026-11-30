@@ -1,13 +1,13 @@
-// Public weekly totals (DECISIONS.md D-056). Reads /v1/stats; shows rounded figures only.
+// Private weekly totals for the owner (DECISIONS.md D-056, D-057). Needs the access key.
 import * as i18n from "./i18n.ts";
 
 declare const __API_ORIGIN__: string;
 
 interface Week {
   week: string;
-  sent: number | null;
-  collected: number | null;
-  expired: number | null;
+  sent: number;
+  collected: number;
+  expired: number;
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -22,9 +22,6 @@ function mondayOf(isoWeek: string): Date {
   return monday1;
 }
 
-function cell(v: number | null, fmt: Intl.NumberFormat): string {
-  return v === null ? i18n.t("stats.few") : fmt.format(v);
-}
 
 async function main(): Promise<void> {
   await i18n.load(i18n.detect());
@@ -41,33 +38,60 @@ async function main(): Promise<void> {
   const locale = i18n.code() === "en" ? "en-GB" : i18n.code();
   const num = new Intl.NumberFormat(locale);
   const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-  try {
-    const res = await fetch(__API_ORIGIN__ + "/v1/stats", { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
-    if (!res.ok) throw new Error(String(res.status));
-    const { weeks } = (await res.json()) as { weeks: Week[] };
-    if (!weeks.length) {
-      $("stats-status").textContent = i18n.t("stats.empty");
-      return;
+  const keyField = $("stats-key") as HTMLInputElement;
+  const show = async () => {
+    $("stats-error").textContent = "";
+    $("stats-status").textContent = "";
+    // The key goes only in a request header, never in the address; the field is emptied straight away.
+    const key = keyField.value.trim();
+    keyField.value = "";
+    if (!key) return;
+    try {
+      const res = await fetch(__API_ORIGIN__ + "/v1/stats", {
+        headers: { Authorization: `Bearer ${key}` },
+        credentials: "omit",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      });
+      if (res.status === 404) {
+        $("stats-error").textContent = i18n.t("stats.wrong_key");
+        return;
+      }
+      if (!res.ok) throw new Error(String(res.status));
+      const { weeks } = (await res.json()) as { weeks: Week[] };
+      $("stats-panel").hidden = false;
+      $("stats-table").hidden = weeks.length === 0;
+      if (!weeks.length) $("stats-status").textContent = i18n.t("stats.empty");
+      $("stats-body").replaceChildren(
+        ...weeks.map((w) => {
+          const tr = document.createElement("tr");
+          const th = document.createElement("th");
+          th.scope = "row";
+          th.textContent = date.format(mondayOf(w.week));
+          tr.append(th);
+          for (const v of [w.sent, w.collected, w.expired]) {
+            const td = document.createElement("td");
+            td.textContent = num.format(v);
+            tr.append(td);
+          }
+          return tr;
+        }),
+      );
+    } catch {
+      $("stats-error").textContent = i18n.t("stats.error");
     }
-    $("stats-body").replaceChildren(
-      ...weeks.map((w) => {
-        const tr = document.createElement("tr");
-        const th = document.createElement("th");
-        th.scope = "row";
-        th.textContent = date.format(mondayOf(w.week));
-        tr.append(th);
-        for (const v of [w.sent, w.collected, w.expired]) {
-          const td = document.createElement("td");
-          td.textContent = cell(v, num);
-          tr.append(td);
-        }
-        return tr;
-      }),
-    );
-    $("stats-table").hidden = false;
-  } catch {
-    $("stats-status").textContent = i18n.t("stats.error");
-  }
+  };
+  $("stats-show").addEventListener("click", () => void show());
+  keyField.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") void show();
+  });
+  // Hide the numbers when the page is hidden, like the message screen.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      $("stats-body").replaceChildren();
+      $("stats-panel").hidden = true;
+    }
+  });
 }
 
 void main();

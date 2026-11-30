@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 // Only the default handler and the Durable Object class may be exported from this module:
 // the Workers runtime refuses to start if the entry module exports anything else.
-import { LOCK_MS, SECURITY_HEADERS, STATS_WEEKS, TTLS, isoWeek, roundCount, wrapKeysFromEnv, type StatField } from "./shared.ts";
+import { LOCK_MS, SECURITY_HEADERS, STATS_WEEKS, TTLS, isoWeek, wrapKeysFromEnv, type StatField } from "./shared.ts";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -19,6 +19,8 @@ export interface Env {
   POST_LIMIT: RateLimit;
   /** base64url of 32 random bytes. */
   LOCATOR_PEPPER: string;
+  /** Owner's access key for the private weekly totals; 32+ characters. Unset = no access at all. */
+  STATS_KEY?: string;
   /**
    * Wrap keys: one secret per key, named WRAP_KEY_<yyyymmdd> (the rotation date), each the
    * base64url of 32 random bytes. The newest is current. See DECISIONS.md D-009.
@@ -212,18 +214,12 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (slotMatch) return slotRoute(req, env, slotMatch[1]!, slotMatch[2]);
 
   if (path === "/v1/stats" && req.method === "GET") {
+    // Private (DECISIONS.md D-057): without the owner's key this answers exactly like an unknown path.
     const { success } = await env.POST_LIMIT.limit({ key: clientKey(req) });
     if (!success) return tooMany();
+    if (!(await statsKeyMatches(env, req.headers.get("Authorization")))) return notFound();
     const weeks = await env.STATS.get(env.STATS.idFromName("stats")).report();
-    return json(200, {
-      rounded_to: 10,
-      weeks: weeks.map((w) => ({
-        week: w.week,
-        sent: roundCount(w.sent),
-        collected: roundCount(w.collected),
-        expired: roundCount(w.expired),
-      })),
-    });
+    return json(200, { weeks });
   }
 
   if (path === "/v1/blobs" && req.method === "POST") {
@@ -476,6 +472,17 @@ export class Slot extends DurableObject<Env> {
 }
 
 // ------------------------------------------------------------- weekly totals
+
+/** Compare "Bearer <key>" with STATS_KEY in constant time (by comparing SHA-256 digests). */
+async function statsKeyMatches(env: Env, header: string | null): Promise<boolean> {
+  const key = env.STATS_KEY ?? "";
+  if (key.length < 32 || !header?.startsWith("Bearer ")) return false;
+  const digest = async (v: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
+  const [a, b] = await Promise.all([digest(header.slice(7)), digest(key)]);
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a[i]! ^ b[i]!;
+  return d === 0;
+}
 
 /** Add one to this week's total. A failure here must never affect a message. */
 async function count(env: Env, field: StatField): Promise<void> {

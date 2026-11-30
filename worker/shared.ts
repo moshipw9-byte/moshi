@@ -55,7 +55,3 @@ export function isoWeek(ms: number): string {
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
-/** Public figures: below 10 becomes null ("fewer than 10"); everything else is rounded to the nearest 10. */
-export function roundCount(n: number): number | null {
-  return n < 10 ? null : Math.round(n / 10) * 10;
-}
