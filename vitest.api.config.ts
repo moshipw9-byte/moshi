@@ -15,5 +15,5 @@ export default defineConfig({
       miniflare: { bindings: { LOCATOR_PEPPER: TEST_PEPPER, ...TEST_WRAP_KEYS } },
     }),
   ],
-  test: { include: ["tests/api/**/*.test.ts"], testTimeout: 20000 },
+  test: { include: ["tests/api/**/*.test.ts"], testTimeout: 90000 },
 });

@@ -286,8 +286,18 @@ describe("uniform 404", () => {
   });
 });
 
+/**
+ * The rate limiter counts in fixed one-minute windows. A test that straddles a window boundary
+ * sees its count reset part-way, so each rate-limit test starts well inside a window.
+ */
+async function insideOneWindow(seconds = 20): Promise<void> {
+  const intoMinute = (Date.now() % 60_000) / 1000;
+  if (60 - intoMinute < seconds) await new Promise((r) => setTimeout(r, (60 - intoMinute) * 1000 + 250));
+}
+
 describe("rate limits", () => {
   it("allows 30 slot GETs per minute per IP, then 429", async () => {
+    await insideOneWindow();
     const ip = newIp();
     const statuses: number[] = [];
     for (let i = 0; i < 32; i++) statuses.push((await call(`/v1/slots/${b64u(rand(32))}`, { ip })).status);
@@ -298,6 +308,7 @@ describe("rate limits", () => {
   });
 
   it("counts slot creation against the same 30-per-minute limit as collection", async () => {
+    await insideOneWindow();
     const ip = newIp();
     const statuses: number[] = [];
     for (let i = 0; i < 28; i++) statuses.push((await call(`/v1/slots/${b64u(rand(32))}`, { ip })).status);
@@ -306,6 +317,7 @@ describe("rate limits", () => {
   });
 
   it("keeps burn and kill on the 60-per-minute POST limit", async () => {
+    await insideOneWindow();
     const ip = newIp();
     const statuses: number[] = [];
     for (let i = 0; i < 8; i++) {
@@ -315,6 +327,7 @@ describe("rate limits", () => {
   });
 
   it("allows 60 POSTs per minute per IP, then 429", async () => {
+    await insideOneWindow();
     const ip = newIp();
     const statuses: number[] = [];
     for (let i = 0; i < 62; i++) {
