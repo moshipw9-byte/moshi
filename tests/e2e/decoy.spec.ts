@@ -69,8 +69,11 @@ test("the decoy sentence shows the harmless note and destroys the real message",
   expect(await collect(f, decoy)).toBe("message");
   await expect(f.locator("#read-text")).toHaveText(NOTE);
   const decoyShape = await readShape(f);
-  // Kill for the real slot is sent, then burn for the decoy.
-  await expect.poll(() => killRequests.length + burnRequests.length, { timeout: 15_000 }).toBe(2);
+  // Kill for the real slot is sent at once; the decoy itself is burned when closed, like any message.
+  await expect.poll(() => killRequests.length, { timeout: 15_000 }).toBe(1);
+  expect(burnRequests.length).toBe(0);
+  await f.getByRole("button", { name: "Close and forget" }).click();
+  await expect.poll(() => burnRequests.length, { timeout: 15_000 }).toBe(1);
 
   // The real message is gone.
   const later = await ctx(browser);

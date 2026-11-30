@@ -294,3 +294,11 @@ A browser test drops the first answer and checks that the message is delivered.
 - **Sentences the person chose are left alone.** These are sentences where fewer than 4 words are list words.
 - **The typed text now stays in the field after a miss**, so it can be compared with what the sender said. Leave now, Done and Close and forget still clear it.
 - **No change to the protocol.** The normalisation rule (6.1) is unchanged for sentences the person types themselves.
+
+**D-063: Changing the sentence after a reply is off by default (owner decision, 2026-11-30).** This changes brief 3 (Reply, step 3). The checkbox reads "Also change the sentence after this reply". Its hint says that it is safer if someone may have learned the sentence, but that both people must then remember a new one. In testing, the default-on switch was a leading cause of "No message waiting": the new sentence was shown once, after sending, and was easily lost. For people under stress, losing contact is the worse failure.
+
+**D-064: A message can be reopened within its 10-minute lock (owner decision, 2026-11-30).** This changes brief 7.1 ("every later GET returns 404").
+- **Server.** After the first opening, a `GET` with the same locator returns the envelope again until the lock ends. Burn, kill or the end of the lock destroys the slot as before. Only the first opening is counted.
+- **Client.** The client no longer burns as soon as the files arrive. Close and forget, Reply and Leave now still burn at once; Leave now uses a `keepalive` request, so the burn survives the page being left. Reloading or closing the page (`pagehide`) clears memory but keeps the server copy, so a page lost by mistake can be reopened.
+- **Cost.** For up to 10 minutes after the first opening, anyone else who knows the sentence can also read the message. Such a person could equally have opened it first, so the added exposure is small. The Read banner, the collect screen and the Sent up step now say plainly that a message is destroyed when closed, or 10 minutes after first opening, and that it can be reopened within that time.
+- **Decoys.** The decoy pairing is unchanged: opening either sentence kills the other slot at once.

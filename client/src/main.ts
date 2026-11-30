@@ -190,10 +190,10 @@ function siteName(): string {
 // -------------------------------------------------------------- wipe all
 
 /** Clear every sensitive value held by the page. Used by Leave now, Done and Close and forget. */
-function forgetEverything(): void {
+function forgetEverything(opts: { keepServerCopy?: boolean } = {}): void {
   if (session) {
     // Leaving early must not leave the message waiting on the server.
-    if (!session.burned) void api.burnSlot(session.locator, b64uEncode(session.keys.burn));
+    if (!session.burned && !opts.keepServerCopy) void api.burnSlot(session.locator, b64uEncode(session.keys.burn));
     if (session.viewUrl) URL.revokeObjectURL(session.viewUrl);
     wipeKeys(session.keys);
     session = null;
@@ -605,7 +605,8 @@ async function fetchFiles(): Promise<void> {
     renderReadFiles();
   }
   $("read-files-status").textContent = "";
-  if (s.received.every(Boolean)) await burnNow();
+  // The server copy is not destroyed here: it stays openable for the rest of the 10-minute lock in
+  // case this page is lost, and is destroyed by Close and forget, Reply, Leave now, or the lock's end.
 }
 
 function renderReadFiles(): void {
@@ -906,7 +907,9 @@ function installSafety(): void {
     document.body.classList.toggle("covered", hidden);
   });
   // Belt and braces: the page never stores anything, and it should not be restored from the back-forward cache.
-  window.addEventListener("pagehide", forgetEverything);
+  // Leaving or reloading the page clears memory but does not destroy the server copy, so the
+  // message can be reopened within the 10-minute lock if the page was lost by mistake.
+  window.addEventListener("pagehide", () => forgetEverything({ keepServerCopy: true }));
 }
 
 function fillLanguages(): void {

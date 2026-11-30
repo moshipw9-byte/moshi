@@ -121,7 +121,8 @@ test("files are cleaned, sent, received intact, and deleted after collection", a
   const dims = await items.nth(0).locator("img").evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]);
   expect(dims).toEqual([32, 64]);
 
-  // After every file has arrived, the server copy and its files are destroyed.
+  // Close and forget destroys the server copy and its files.
+  await b.getByRole("button", { name: "Close and forget" }).click();
   await expect
     .poll(async () => {
       const statuses = await Promise.all(blobGets.map((u) => readerCtx.request.get(u).then((r) => r.status())));

@@ -127,16 +127,20 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   await expect(b.locator("#read-text")).toHaveAttribute("translate", "no");
   await assertNeutral(b);
 
-  // A second collection with the same sentence finds nothing.
+  // Within the 10-minute lock, the same sentence can reopen it (a lost page does not lose it).
   const third = await newContext(browser);
   const c = await third.newPage();
   await collect(c, sentence);
-  await expect(c.getByRole("heading", { name: "No message is waiting under that sentence" })).toBeVisible();
+  await expect(c.locator("#read-text")).toHaveText(text);
 
   // Reply.
   await b.getByRole("button", { name: "Reply", exact: true }).click();
   await b.getByLabel("Your reply").fill("Six is fine. Check word: lantern.");
   // The new sentence is chosen automatically; the editor is folded away until asked for.
+  // Changing the sentence is off by default (D-063); here the replier turns it on.
+  await expect(b.getByLabel("Also change the sentence after this reply")).not.toBeChecked();
+  await expect(b.getByRole("button", { name: "Choose the new sentence myself" })).toBeHidden();
+  await b.getByLabel("Also change the sentence after this reply").check();
   await expect(b.getByRole("textbox", { name: "New sentence for next time" })).toBeHidden();
   await b.getByRole("button", { name: "Choose the new sentence myself" }).click();
   const nextField = b.getByRole("textbox", { name: "New sentence for next time" });
@@ -168,7 +172,7 @@ test("post, collect once, reply with a new sentence, collect the reply", async (
   await a.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(a.getByText("Your reply waits under the new sentence your contact set.")).toBeVisible();
   await a.getByLabel("Your reply").fill("Agreed.");
-  await a.getByLabel("Change the sentence after this reply (recommended)").uncheck();
+  await expect(a.getByLabel("Also change the sentence after this reply")).not.toBeChecked();
   await a.getByRole("button", { name: "Lock and send the reply" }).click();
   await expect(a.getByRole("heading", { name: "Sent up" })).toBeVisible({ timeout: 60_000 });
   await collect(b, next);
@@ -310,6 +314,27 @@ test("the message hides when the page is hidden and returns when visible", async
   await expect(p.locator("#read-text")).toBeVisible();
   await expect(p.locator("#cover")).toBeHidden();
   await ctx.close();
+});
+
+test("Close and forget destroys the server copy; reopening then finds nothing", async ({ browser }) => {
+  const ctx = await newContext(browser);
+  const p = await ctx.newPage();
+  const sentence = await post(p, "close me");
+  await collect(p, sentence);
+  await expect(p.locator("#read-text")).toHaveText("close me");
+  // A reload keeps the server copy: it can be opened again.
+  await p.reload();
+  await collect(p, sentence);
+  await expect(p.locator("#read-text")).toHaveText("close me");
+  await p.getByRole("button", { name: "Close and forget" }).click();
+  const other = await newContext(browser);
+  const q = await other.newPage();
+  await expect.poll(async () => {
+    await collect(q, sentence);
+    return q.getByRole("heading", { name: "No message is waiting under that sentence" }).isVisible();
+  }, { timeout: 30_000 }).toBe(true);
+  await ctx.close();
+  await other.close();
 });
 
 test("Close and forget empties the message from the page", async ({ browser }) => {

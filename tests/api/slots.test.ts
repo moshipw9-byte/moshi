@@ -21,14 +21,28 @@ async function uploadBlob(): Promise<string> {
 }
 
 describe("post and collect", () => {
-  it("stores, then returns the envelope exactly once", async () => {
+  it("stores; the same sentence can reopen it within the lock; burn ends it", async () => {
     const { fx, res } = await postSlot();
     expect(res.status).toBe(201);
     const g1 = await call(`/v1/slots/${fx.locator}`);
     expect(g1.status).toBe(200);
     expect(((await g1.json()) as { envelope: string }).envelope).toBe(fx.envelope);
+    // Reopening within the 10-minute lock (D-064): a lost answer or a reloaded page does not lose it.
     const g2 = await call(`/v1/slots/${fx.locator}`);
-    expect(g2.status).toBe(404);
+    expect(g2.status).toBe(200);
+    expect(((await g2.json()) as { envelope: string }).envelope).toBe(fx.envelope);
+    await call(`/v1/slots/${fx.locator}/burn`, { method: "POST", body: JSON.stringify({ burn: b64u(fx.burn) }) });
+    expect((await call(`/v1/slots/${fx.locator}`)).status).toBe(404);
+  });
+
+  it("cannot be reopened once the 10-minute lock has ended", async () => {
+    const t0 = Date.now();
+    const { fx } = await postSlot({ ttl: 86400 });
+    expect((await call(`/v1/slots/${fx.locator}`)).status).toBe(200);
+    vi.useFakeTimers({ now: t0 + 10 * 60 * 1000 + 1000, toFake: ["Date"] });
+    const r = await call(`/v1/slots/${fx.locator}`);
+    vi.useRealTimers();
+    expect(r.status).toBe(404);
   });
 
   it("refuses to overwrite an occupied slot with 409", async () => {
@@ -246,6 +260,7 @@ describe("uniform 404", () => {
 
     const a = await postSlot();
     await call(`/v1/slots/${a.fx.locator}`);
+    await call(`/v1/slots/${a.fx.locator}/burn`, { method: "POST", body: JSON.stringify({ burn: b64u(a.fx.burn) }) });
     const collected = await call(`/v1/slots/${a.fx.locator}`);
 
     const b = await postSlot();

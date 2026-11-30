@@ -27,7 +27,7 @@ describe("weekly totals", () => {
     const { fx } = await postSlot();
     await expect.poll(totals).toEqual({ ...before, sent: before.sent + 1 });
     await call(`/v1/slots/${fx.locator}`);
-    await call(`/v1/slots/${fx.locator}`); // a second GET is a 404 and counts nothing
+    await call(`/v1/slots/${fx.locator}`); // reopening within the lock counts nothing
     await expect.poll(totals).toEqual({ ...before, sent: before.sent + 1, collected: before.collected + 1 });
   });
 

@@ -420,7 +420,11 @@ export class Slot extends DurableObject<Env> {
       await this.destroy();
       return null;
     }
-    if (r.opened_at !== null) return null;
+    // Reopening (DECISIONS.md D-064): within the 10-minute lock after the first opening, the same
+    // sentence (which is what the locator proves) gets the message again, so a lost answer or a
+    // reloaded page does not lose it. Burn, kill or the end of the lock destroys it.
+    const reopen = r.opened_at !== null;
+    if (reopen && now >= r.opened_at! + LOCK_MS) return null;
     const wk = wrapKeysFromEnv(this.env);
     const raw = wk.keys[r.kid];
     if (!raw) {
@@ -430,9 +434,11 @@ export class Slot extends DurableObject<Env> {
     }
     const key = await wrapKey(raw, "decrypt");
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(r.iv) }, key, r.wrapped);
-    this.sql.exec("UPDATE slot SET opened_at = ? WHERE id = 1", now);
-    await this.ctx.storage.setAlarm(Math.min(r.expires_at, now + LOCK_MS));
-    this.ctx.waitUntil(count(this.env, "collected"));
+    if (!reopen) {
+      this.sql.exec("UPDATE slot SET opened_at = ? WHERE id = 1", now);
+      await this.ctx.storage.setAlarm(Math.min(r.expires_at, now + LOCK_MS));
+      this.ctx.waitUntil(count(this.env, "collected"));
+    }
     return new TextDecoder().decode(plain);
   }
 

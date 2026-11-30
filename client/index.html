@@ -349,9 +349,9 @@
           <select id="reply-ttl" class="field select" autocomplete="off"></select>
         </div>
         <div class="panel">
-          <label class="check"><input type="checkbox" id="reply-new" checked><span data-i18n="reply.new_sentence_toggle"></span></label>
+          <label class="check"><input type="checkbox" id="reply-new"><span data-i18n="reply.new_sentence_toggle"></span></label>
           <p class="small muted" data-i18n="reply.new_sentence_hint"></p>
-          <button type="button" class="link" id="reply-own" aria-expanded="false" aria-controls="reply-new-group" data-i18n="reply.choose_own"></button>
+          <button type="button" class="link" id="reply-own" aria-expanded="false" aria-controls="reply-new-group" data-i18n="reply.choose_own" hidden></button>
           <div id="reply-new-group" hidden>
             <label for="reply-next" class="visually-hidden" data-i18n="reply.new_sentence_label"></label>
             <textarea id="reply-next" class="field textarea mono notranslate small-field" translate="no" rows="2" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="reply-meter-text"></textarea>

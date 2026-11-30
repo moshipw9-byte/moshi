@@ -77,9 +77,10 @@ export async function getSlot(locator: string): Promise<Result<string>> {
 }
 
 /** Fire and forget is not good enough for destruction: retry a few times. */
+/** keepalive lets the request finish even when the page is being left (Leave now). */
 async function destroy(path: string, body: unknown): Promise<void> {
   for (let i = 0; i < 3; i++) {
-    const res = await request(path, json(body));
+    const res = await request(path, { ...json(body), keepalive: true });
     if (res?.status === 204) return;
     await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
   }
